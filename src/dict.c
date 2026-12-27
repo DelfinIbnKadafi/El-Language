@@ -104,13 +104,16 @@ static DictEntry* FindOrAdd(Dict* dict, const char* key) {
   }
   
   if(dict->count >= dict->capacity) {
-    dict->capacity = dict->capacity == 0 ? 8 : dict->capacity * 2;
-    dict->entries = realloc(dict->entries, dict->capacity * sizeof(DictEntry));
+    int capacity = dict->capacity == 0 ? 8 : dict->capacity * 2;
+    DictEntry* entries = realloc(dict->entries, capacity * sizeof(DictEntry));
     
-    if(dict->entries == NULL) {
+    if(entries == NULL) {
       printf("Out of memory\n");
       exit(1);
     }
+    
+    dict->entries = entries;
+    dict->capacity = capacity;
   }
   
   DictEntry* entry = &dict->entries[dict->count];
@@ -188,7 +191,11 @@ Dict* DictClone(Dict* dict) {
     } else if(entry->type == VAR_NONE) {
       DictSetNone(copy, entry->key);
     } else if(entry->type == VAR_DICT) {
-      DictSetChild(copy, entry->key, DictClone(entry->child));
+      Dict* cloned = DictClone(entry->child);
+      
+      if(!DictSetChild(copy, entry->key, cloned)) {
+        DictFree(cloned);
+      }
     } else {
       DictSetNumber(copy, entry->key, entry->type, entry->number);
     }
@@ -228,7 +235,10 @@ void DictCopyInto(Dict* dest, Dict* source) {
       DictSetNone(dest, entry->key);
     } else if(entry->type == VAR_DICT) {
       // Move the nested dictionary over instead of copying it again
-      DictSetChild(dest, entry->key, entry->child);
+      if(!DictSetChild(dest, entry->key, entry->child)) {
+        DictFree(entry->child);
+      }
+      
       entry->child = NULL;
     } else {
       DictSetNumber(dest, entry->key, entry->type, entry->number);
@@ -246,6 +256,33 @@ int DictRemove(Dict* dict, const char* key) {
   }
   
   int index = (int) (entry - dict->entries);
+  unsigned int mask = (unsigned int) dict->tableSize - 1;
+  
+  // Close the hole in the linear-probing chain before shifting the entries,
+  // so lookups stay valid without rehashing every key.
+  unsigned int slot = HashKey(entry->key) & mask;
+  
+  while(dict->table[slot] != index + 1) {
+    slot = (slot + 1) & mask;
+  }
+  
+  unsigned int hole = slot;
+  
+  dict->table[hole] = 0;
+  
+  for(unsigned int probe = (hole + 1) & mask; dict->table[probe] != 0; probe = (probe + 1) & mask) {
+    int entryIndex = dict->table[probe] - 1;
+    unsigned int ideal = HashKey(dict->entries[entryIndex].key) & mask;
+    int canMove = probe > hole ?
+      (ideal <= hole || ideal > probe) :
+      (ideal <= hole && ideal > probe);
+    
+    if(canMove) {
+      dict->table[hole] = dict->table[probe];
+      dict->table[probe] = 0;
+      hole = probe;
+    }
+  }
   
   FreeEntry(entry);
   
@@ -255,7 +292,13 @@ int DictRemove(Dict* dict, const char* key) {
   
   dict->count--;
   
-  RebuildTable(dict, dict->tableSize);
+  // Entry indices after 'index' moved down by one; update the hash index to
+  // match while keeping the order of the remaining keys.
+  for(int i = 0; i < dict->tableSize; i++) {
+    if(dict->table[i] > index + 1) {
+      dict->table[i]--;
+    }
+  }
   
   return 1;
 }
