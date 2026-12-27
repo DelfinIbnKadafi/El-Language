@@ -157,6 +157,7 @@ typedef struct {
   // was known yet, needing a fixup once (if) it becomes known -- see
   // ParseReturnStatement. Grows as needed.
   int* pendingBareReturns;
+  int* pendingBareReturnLines;
   int pendingBareReturnCapacity;
   int pendingBareReturnCount;
   
@@ -407,6 +408,7 @@ typedef struct {
   Token next;
   
   int hasReturnValue;
+  int returnsArray;
   VarType returnType;
 } FunctionCallResult;
 
@@ -1050,6 +1052,7 @@ FunctionCallResult ParseFunctionCallArgs(int funcIndex, Token nameToken) {
   
   result.next = LexerNext();
   result.hasReturnValue = func->hasReturnValue;
+  result.returnsArray = func->returnsArray;
   result.returnType = func->returnType;
   
   if(!func->hasReturnValue && funcIndex == currentFunctionIndex) {
@@ -1646,7 +1649,8 @@ BoolResult ParseBoolIdentifier(Token token, Token afterName) {
       CompileError(token.line, "Undefined function \"%s\"", token.value);
     }
     
-    if(!functionSymbols[funcIndex].hasReturnValue || functionSymbols[funcIndex].returnType != VAR_BOOL) {
+    if(!functionSymbols[funcIndex].hasReturnValue || functionSymbols[funcIndex].returnsArray ||
+       functionSymbols[funcIndex].returnType != VAR_BOOL) {
       CompileError(token.line, "Function '%s' does not return a bool value", token.value);
     }
     
@@ -1921,10 +1925,10 @@ VarType ParseAndEmitFormatArgument(Token token, Token* outNext) {
       int builtinIndex = FindBuiltin(token.value);
       
       isStringSymbol = (funcIndex != -1 && functionSymbols[funcIndex].hasReturnValue &&
-        functionSymbols[funcIndex].returnType == VAR_STR) ||
+        !functionSymbols[funcIndex].returnsArray && functionSymbols[funcIndex].returnType == VAR_STR) ||
         (builtinIndex != -1 && builtinTable[builtinIndex].returnKind == RET_STR);
       isBoolSymbol = funcIndex != -1 && functionSymbols[funcIndex].hasReturnValue &&
-        functionSymbols[funcIndex].returnType == VAR_BOOL;
+        !functionSymbols[funcIndex].returnsArray && functionSymbols[funcIndex].returnType == VAR_BOOL;
     } else {
       int index = FindSymbol(token.value);
       
@@ -3373,7 +3377,8 @@ int CallReturnsBool(Token nameToken) {
   int funcIndex = FindFunction(nameToken.value);
   int builtinIndex = FindBuiltin(nameToken.value);
   
-  return (funcIndex != -1 && functionSymbols[funcIndex].hasReturnValue && functionSymbols[funcIndex].returnType == VAR_BOOL) ||
+  return (funcIndex != -1 && functionSymbols[funcIndex].hasReturnValue &&
+          !functionSymbols[funcIndex].returnsArray && functionSymbols[funcIndex].returnType == VAR_BOOL) ||
          (builtinIndex != -1 && builtinTable[builtinIndex].returnKind == RET_BOOL);
 }
 
@@ -4587,10 +4592,17 @@ Token ParseIdentifierStatementFrom(Token token, Token afterName, LexerTokenType 
     FunctionCallResult call = ParseFunctionCallArgs(funcIndex, token);
     
     if(call.hasReturnValue) {
-      // Statement context: the return value isn't used, discard it. String
-      // returns live on a separate stack from numeric ones, so which opcode
-      // discards it depends on the return type.
-      if(call.returnType == VAR_DICT) {
+      // Statement context: the return value isn't used, discard it. Each kind
+      // of return value lives on its own stack, so which opcode discards it
+      // depends on the return type.
+      if(call.returnsArray) {
+        Instruction discardArr = {0};
+        
+        discardArr.opcode = OP_DISCARD_RETURNED_ARR;
+        discardArr.line = token.line;
+        
+        EmitInstruction(discardArr);
+      } else if(call.returnType == VAR_DICT) {
         Instruction popDict = {0};
         
         popDict.opcode = OP_DICT_REF_POP;
@@ -5481,6 +5493,84 @@ Token ParseParameterList(FunctionSymbol* func, Token afterParen) {
   return LexerNext();
 }
 
+// True if no reachable control-flow path through the function's bytecode
+// [start, end) can reach 'end' (the end of the body) without executing a
+// return. A trailing 'if' with returns in both branches can emit a jump to
+// 'end' that is never actually taken, so reachability is checked instead of
+// just scanning jump targets.
+int FunctionAlwaysReturns(int start, int end) {
+  if(end <= start) {
+    return 0;
+  }
+  
+  int count = end - start + 1;
+  unsigned char* reached = calloc(count, 1);
+  int* work = malloc(count * sizeof(int));
+  
+  if(reached == NULL || work == NULL) {
+    printf("Out of memory\n");
+    exit(1);
+  }
+  
+  int workTop = 0;
+  int fallsThrough = 0;
+  
+  work[workTop++] = start;
+  reached[0] = 1;
+  
+  while(workTop > 0) {
+    int pc = work[--workTop];
+    
+    if(pc >= end) {
+      fallsThrough = 1;
+      break;
+    }
+    
+    Instruction* instr = &bytecode[pc];
+    
+    if(instr->opcode == OP_RETURN || instr->opcode == OP_RETURN_ARR || instr->opcode == OP_RETURN_STR_ARR) {
+      continue;
+    }
+    
+    int targets[2];
+    int targetCount = 1;
+    
+    targets[0] = pc + 1;
+    
+    if(instr->opcode == OP_JUMP) {
+      targets[0] = instr->jumpTarget;
+    } else if(instr->opcode == OP_JUMP_IF_FALSE) {
+      targets[1] = instr->jumpTarget;
+      targetCount = 2;
+    }
+    
+    for(int i = 0; i < targetCount; i++) {
+      int target = targets[i];
+      
+      if(target < start || target > end) {
+        fallsThrough = 1;
+        break;
+      }
+      
+      int slot = target - start;
+      
+      if(!reached[slot]) {
+        reached[slot] = 1;
+        work[workTop++] = target;
+      }
+    }
+    
+    if(fallsThrough) {
+      break;
+    }
+  }
+  
+  free(reached);
+  free(work);
+  
+  return !fallsThrough;
+}
+
 // Parse a function definition: 'function name(params) = body'. The
 // function's name is registered (and its body's bytecode start location
 // known) before its own body is parsed, so it can call itself recursively.
@@ -5546,13 +5636,45 @@ Token ParseFunctionDefinition(Token functionToken) {
   
   Token afterBlock = ParseBlock(LexerNext(), functionToken.column, afterParams.line);
   
-  // A function returning an array must return one on every path -- there's
-  // no such thing as an "array NONE" to fall back on implicitly.
-  if(func->hasReturnValue && func->returnsArray) {
-    Instruction lastInstr = bytecode[bytecodeCount - 1];
+  // Fix up any bare 'return;' compiled before the return kind was known. An
+  // array or dictionary has no NONE representation on its own return stack,
+  // so those kinds cannot be produced by a bare 'return;' either.
+  for(int i = 0; i < func->pendingBareReturnCount; i++) {
+    int idx = func->pendingBareReturns[i];
     
-    if(lastInstr.opcode != OP_RETURN_ARR && lastInstr.opcode != OP_RETURN_STR_ARR) {
+    if(func->hasReturnValue && func->returnsArray) {
+      CompileError(func->pendingBareReturnLines[i],
+        "Function '%s' returns an array and cannot use a bare 'return;'", func->name);
+    }
+    
+    if(func->hasReturnValue && func->returnType == VAR_DICT) {
+      CompileError(func->pendingBareReturnLines[i],
+        "Function '%s' returns a dictionary and cannot use a bare 'return;'", func->name);
+    }
+    
+    if(func->hasReturnValue && func->returnType == VAR_STR) {
+      bytecode[idx].opcode = OP_PUSH_STRING_VALUE;
+      bytecode[idx].storeNone = 1;
+    } else {
+      bytecode[idx].opcode = OP_PUSH_NUMBER;
+      bytecode[idx].numberValue = 0;
+      bytecode[idx].storeNone = 1;
+    }
+  }
+  
+  Instruction lastInstr = bytecode[bytecodeCount - 1];
+  int alwaysReturns = FunctionAlwaysReturns(func->bodyStart, bytecodeCount);
+  
+  // A function returning an array or a dictionary must return one on every
+  // path -- there's no such thing as an "array NONE" or "dict NONE" to fall
+  // back on implicitly.
+  if(func->hasReturnValue && func->returnsArray) {
+    if((lastInstr.opcode != OP_RETURN_ARR && lastInstr.opcode != OP_RETURN_STR_ARR) || !alwaysReturns) {
       CompileError(afterParams.line, "Function '%s' returns an array but might not return one on every path", func->name);
+    }
+  } else if(func->hasReturnValue && func->returnType == VAR_DICT) {
+    if(lastInstr.opcode != OP_RETURN || !alwaysReturns) {
+      CompileError(afterParams.line, "Function '%s' returns a dictionary but might not return one on every path", func->name);
     }
   } else {
     // Implicit 'return NONE;' in case a code path falls off the end of the
@@ -5592,8 +5714,8 @@ Token ParseFunctionDefinition(Token functionToken) {
   // optimistically compiled as a plain int/float/bool value -- see
   // ParseFunctionCallArgs. That guess was fine if the function does end up
   // returning a plain value; it was wrong if the function turns out void
-  // (nothing was ever pushed to use) or returns a string (a different stack
-  // than the one that guess assumed), so those two cases are rejected here.
+  // (nothing was ever pushed to use) or returns a string/array/dictionary
+  // (a different stack than the one that guess assumed), so reject those.
   if(func->hadTentativeSelfCall) {
     if(!func->hasReturnValue) {
       CompileError(func->tentativeSelfCallLine,
@@ -5603,20 +5725,10 @@ Token ParseFunctionDefinition(Token functionToken) {
       CompileError(func->tentativeSelfCallLine,
         "Function '%s' returns a string, so its recursive call must come after "
         "its first 'return \"...\";' with a value", name.value);
-    }
-  }
-  
-  // Fix up any bare 'return;' compiled before the return kind was known
-  for(int i = 0; i < func->pendingBareReturnCount; i++) {
-    int idx = func->pendingBareReturns[i];
-    
-    if(func->hasReturnValue && func->returnType == VAR_STR) {
-      bytecode[idx].opcode = OP_PUSH_STRING_VALUE;
-      bytecode[idx].storeNone = 1;
-    } else {
-      bytecode[idx].opcode = OP_PUSH_NUMBER;
-      bytecode[idx].numberValue = 0;
-      bytecode[idx].storeNone = 1;
+    } else if(func->returnsArray || func->returnType == VAR_DICT) {
+      CompileError(func->tentativeSelfCallLine,
+        "Function '%s' returns an array or dictionary, so its recursive call "
+        "must come after its first typed 'return';", name.value);
     }
   }
   
@@ -5691,9 +5803,12 @@ Token ParseReturnStatement(Token returnToken) {
       if(func->pendingBareReturnCount >= func->pendingBareReturnCapacity) {
         func->pendingBareReturnCapacity = func->pendingBareReturnCapacity == 0 ? 8 : func->pendingBareReturnCapacity * 2;
         func->pendingBareReturns = realloc(func->pendingBareReturns, func->pendingBareReturnCapacity * sizeof(int));
+        func->pendingBareReturnLines = realloc(func->pendingBareReturnLines, func->pendingBareReturnCapacity * sizeof(int));
       }
       
-      func->pendingBareReturns[func->pendingBareReturnCount++] = idx;
+      func->pendingBareReturns[func->pendingBareReturnCount] = idx;
+      func->pendingBareReturnLines[func->pendingBareReturnCount] = returnToken.line;
+      func->pendingBareReturnCount++;
     }
     
     Instruction ret = {0};
@@ -5834,6 +5949,7 @@ Token ParseReturnStatement(Token returnToken) {
       FindSymbol(afterReturn.value) != -1 && symbols[FindSymbol(afterReturn.value)].type == VAR_STR) ||
     (isFunctionCallLookingAtLparen && FindFunction(afterReturn.value) != -1 &&
       functionSymbols[FindFunction(afterReturn.value)].hasReturnValue &&
+      !functionSymbols[FindFunction(afterReturn.value)].returnsArray &&
       functionSymbols[FindFunction(afterReturn.value)].returnType == VAR_STR) ||
     (isFunctionCallLookingAtLparen && FindBuiltin(afterReturn.value) != -1 &&
       builtinTable[FindBuiltin(afterReturn.value)].returnKind == RET_STR);
@@ -5930,6 +6046,10 @@ Token ParseReturnStatement(Token returnToken) {
       
       if(funcIndex == -1) {
         CompileError(afterReturn.line, "Undefined function \"%s\"", afterReturn.value);
+      }
+      
+      if(!CanUseCallAsScalarValue(funcIndex, afterReturn.line)) {
+        CompileError(afterReturn.line, "Function '%s' does not return a numeric/bool value", afterReturn.value);
       }
       
       FunctionCallResult call = ParseFunctionCallArgs(funcIndex, afterReturn);
