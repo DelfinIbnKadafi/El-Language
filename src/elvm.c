@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +30,16 @@ int lastPushedIsNone;
 // Stop with a clear out-of-memory error and check realloc results safely.
 void FailOutOfMemory(int line);
 void* CheckRealloc(void* ptr, size_t size, int line);
+
+// Write an int value as text without the UB of casting a double outside the
+// 32-bit int range to int (integer arithmetic can produce such values).
+void FormatIntValue(double value, char* out, size_t outSize) {
+  if(value >= -2147483648.0 && value <= 2147483647.0) {
+    snprintf(out, outSize, "%d", (int) value);
+  } else {
+    snprintf(out, outSize, "%.0f", value);
+  }
+}
 
 // Push a value onto the numeric evaluation stack (see 'double stack[]' below).
 void Push(double value);
@@ -220,7 +231,15 @@ void RunBuiltin(int builtinId, FormatArgList* args, int line) {
         }
         
         if(builtinId == BUILTIN_INT) {
-          value = (double) (long long) value;
+          double truncated = trunc(value);
+          
+          // A value that isn't a finite, whole int is NONE rather than an
+          // undefined double->integer conversion.
+          if(!isfinite(truncated) || truncated < -2147483648.0 || truncated > 2147483647.0) {
+            isNone = 1;
+          } else {
+            value = truncated;
+          }
         }
       }
       
@@ -241,7 +260,7 @@ void RunBuiltin(int builtinId, FormatArgList* args, int line) {
       } else if(a.type == VAR_BOOL) {
         strcpy(piece, a.numberValue != 0 ? "true" : "false");
       } else if(a.type == VAR_INT) {
-        sprintf(piece, "%d", (int) a.numberValue);
+        FormatIntValue(a.numberValue, piece, sizeof(piece));
       } else {
         sprintf(piece, "%g", a.numberValue);
       }
@@ -284,14 +303,14 @@ void RunBuiltin(int builtinId, FormatArgList* args, int line) {
     case BUILTIN_KEY_AT: {
       Dict* dict = args->args[0].dict;
       FormatArg position = args->args[1];
-      int index = (int) position.numberValue;
+      double pos = position.numberValue;
       
-      if(position.isNone || index < 0 || index >= dict->count) {
-        printf("%s (%d) : Key position %d is out of range (the dictionary has %d key(s))\n", LocationFile(line), LocationLine(line), (int) position.numberValue, dict->count);
+      if(position.isNone || pos != floor(pos) || pos < 0 || pos >= dict->count) {
+        printf("%s (%d) : Key position %g is out of range (the dictionary has %d key(s))\n", LocationFile(line), LocationLine(line), pos, dict->count);
         exit(1);
       }
       
-      PushStringValue(dict->entries[index].key, line);
+      PushStringValue(dict->entries[(int) pos].key, line);
       stringValueStackIsNone[stringValueStackTop - 1] = 0;
       break;
     }
@@ -410,18 +429,18 @@ void RunBuiltin(int builtinId, FormatArgList* args, int line) {
     case BUILTIN_RANDOM: {
       double minVal = args->args[0].isNone ? 0 : args->args[0].numberValue;
       double maxVal = args->args[1].isNone ? 0 : args->args[1].numberValue;
-      long long lo = (long long) minVal;
-      long long hi = (long long) maxVal;
       
-      if(lo > hi) {
+      if(minVal > maxVal) {
         printf("%s (%d) : random(): min is greater than max\n", LocationFile(line), LocationLine(line));
         exit(1);
       }
       
-      long long span = hi - lo + 1;
-      long long result = lo + (long long) (((double) rand() / ((double) RAND_MAX + 1)) * (double) span);
+      // Stay in the double domain: int bounds fit exactly in a double, while
+      // converting to long long would overflow for values outside its range.
+      double span = maxVal - minVal + 1;
+      double result = floor(minVal + ((double) rand() / ((double) RAND_MAX + 1)) * span);
       
-      Push((double) result);
+      Push(result);
       lastPushedIsNone = 0;
       break;
     }
@@ -517,7 +536,7 @@ void AppendFormattedArg(char** out, int* outCap, int* outLen, char specifier, Fo
     if(arg.isNone) {
       strcpy(piece, "NONE");
     } else {
-      sprintf(piece, "%d", (int) arg.numberValue);
+      FormatIntValue(arg.numberValue, piece, sizeof(piece));
     }
   } else if(specifier == 'f') {
     if(arg.type != VAR_INT && arg.type != VAR_FLOAT) {
@@ -651,14 +670,14 @@ double Pop() {
 // Validate an array index is within bounds, stopping the program with a clear
 // error if not. Returns the index as an int for convenience.
 int CheckBounds(double rawIndex, int size, int line) {
-  int index = (int) rawIndex;
-  
-  if(index < 0 || index >= size) {
-    printf("%s (%d) : Array index %d out of bounds (size %d)\n", LocationFile(line), LocationLine(line), index, size);
+  // Check before converting to int: casting a huge (or NaN) double to int is
+  // undefined behavior and can wrap into a seemingly valid index.
+  if(!(rawIndex >= 0 && rawIndex < size)) {
+    printf("%s (%d) : Array index %g out of bounds (size %d)\n", LocationFile(line), LocationLine(line), rawIndex, size);
     exit(1);
   }
   
-  return index;
+  return (int) rawIndex;
 }
 
 // Allocate the number/isNone storage for a variable holding 'size' elements,
@@ -1123,6 +1142,19 @@ void RunSscanf(const char* fmt, const char* src, int* scanVarIndex, int* scanVar
           dest->isNone[0] = 1;
           failed = 1;
         }
+      } else if(specifier == 'd') {
+        char* end = NULL;
+        errno = 0;
+        long value = strtol(src + si, &end, 10);
+        
+        if(errno == ERANGE || end == src + si || value < INT_MIN || value > INT_MAX) {
+          dest->isNone[0] = 1;
+          failed = 1;
+        } else {
+          dest->numbers[0] = value;
+          dest->isNone[0] = 0;
+          si = (int) (end - src);
+        }
       } else {
         char* end = NULL;
         double value = strtod(src + si, &end);
@@ -1360,7 +1392,7 @@ void DictTypeError(Instruction* instruction, const char* key, const char* name, 
 // Write a number the way print does: an int without decimals, a float as %g
 void WriteDictNumber(DictEntry* entry, char* piece) {
   if(entry->type == VAR_INT) {
-    sprintf(piece, "%d", (int) entry->number);
+    FormatIntValue(entry->number, piece, 64);
   } else {
     sprintf(piece, "%g", entry->number);
   }
@@ -1448,7 +1480,10 @@ void VMRun(Instruction* code, int count, char* filename) {
         } else if(instruction.valueType == VAR_BOOL) {
           printf("%s\n", value != 0 ? "true" : "false");
         } else {
-          printf("%d\n", (int) value);
+          char piece[64];
+          
+          FormatIntValue(value, piece, sizeof(piece));
+          printf("%s\n", piece);
         }
         break;
       }
@@ -1757,7 +1792,10 @@ void VMRun(Instruction* code, int count, char* filename) {
           exit(1);
         }
         
-        Push((double) ((long) a / (long) b));
+        // int values are exactly representable as doubles; truncating the
+        // quotient toward zero avoids both 32-bit long overflow and the
+        // INT_MIN / -1 hardware trap.
+        Push(trunc(a / b));
         break;
       }
       case OP_CMP_GT: {
