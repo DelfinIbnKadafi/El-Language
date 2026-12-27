@@ -4,6 +4,7 @@
 #include <math.h>
 #include <time.h>
 #include <ctype.h>
+#include <limits.h>
 #include "elvm.h"
 #include "source.h"
 #include "plugin.h"
@@ -24,6 +25,10 @@ char* currentFilename;
 // NONE status of the value most recently pushed by OP_PUSH_VAR / OP_PUSH_ARR,
 // used to implement "== NONE" checks and bare "x = y;" NONE propagation
 int lastPushedIsNone;
+
+// Stop with a clear out-of-memory error and check realloc results safely.
+void FailOutOfMemory(int line);
+void* CheckRealloc(void* ptr, size_t size, int line);
 
 // Push a value onto the numeric evaluation stack (see 'double stack[]' below).
 void Push(double value);
@@ -69,10 +74,19 @@ void InitVariableStorage() {
   variables = calloc(count, sizeof(Variable));
   localSlots = calloc(count, sizeof(Variable*));
   
+  if(variables == NULL || localSlots == NULL) {
+    FailOutOfMemory(-1);
+  }
+  
   for(int i = 0; i < MAX_CALL_DEPTH; i++) {
     callStack[i].savedSlots = calloc(count, sizeof(int));
     callStack[i].savedPointers = calloc(count, sizeof(Variable*));
     callStack[i].slotRegistered = calloc(count, sizeof(int));
+    
+    if(callStack[i].savedSlots == NULL || callStack[i].savedPointers == NULL ||
+       callStack[i].slotRegistered == NULL) {
+      FailOutOfMemory(-1);
+    }
   }
 }
 
@@ -89,14 +103,48 @@ char* stringValueStack[MAX_STRING_STACK];
 int stringValueStackIsNone[MAX_STRING_STACK];
 int stringValueStackTop = 0;
 
+// Stop with a clear out-of-memory error, reporting the source line when one
+// is available (line < 0 omits the location, e.g. during startup).
+void FailOutOfMemory(int line) {
+  if(line >= 0) {
+    printf("%s (%d) : Out of memory\n", LocationFile(line), LocationLine(line));
+  } else {
+    printf("Out of memory\n");
+  }
+  
+  fflush(stdout);
+  exit(1);
+}
+
+// Check a reallocation result without overwriting the caller's old pointer.
+void* CheckRealloc(void* ptr, size_t size, int line) {
+  void* result = realloc(ptr, size);
+  
+  if(result == NULL) {
+    FailOutOfMemory(line);
+  }
+  
+  return result;
+}
+
 // Push a copy of 'text' onto the string-value stack, replacing whatever
-// (if anything) previously occupied that slot.
-void PushStringValue(const char* text) {
+// (if anything) previously occupied that slot. Bounds checking lives here so
+// every caller -- including built-ins and dictionary reads -- is protected.
+void PushStringValue(const char* text, int line) {
+  if(stringValueStackTop >= MAX_STRING_STACK) {
+    printf("%s (%d) : Stack overflow: too many nested string arguments/returns\n", LocationFile(line), LocationLine(line));
+    exit(1);
+  }
+  
+  char* copy = malloc(strlen(text) + 1);
+  
+  if(copy == NULL) {
+    FailOutOfMemory(line);
+  }
+  
   free(stringValueStack[stringValueStackTop]);
-  
-  stringValueStack[stringValueStackTop] = malloc(strlen(text) + 1);
-  strcpy(stringValueStack[stringValueStackTop], text);
-  
+  strcpy(copy, text);
+  stringValueStack[stringValueStackTop] = copy;
   stringValueStackTop++;
 }
 
@@ -187,7 +235,7 @@ void RunBuiltin(int builtinId, FormatArgList* args, int line) {
       if(a.isNone) {
         strcpy(piece, "NONE");
       } else if(a.type == VAR_STR) {
-        PushStringValue(a.stringValue);
+        PushStringValue(a.stringValue, line);
         stringValueStackIsNone[stringValueStackTop - 1] = 0;
         break;
       } else if(a.type == VAR_BOOL) {
@@ -198,7 +246,7 @@ void RunBuiltin(int builtinId, FormatArgList* args, int line) {
         sprintf(piece, "%g", a.numberValue);
       }
       
-      PushStringValue(piece);
+      PushStringValue(piece, line);
       stringValueStackIsNone[stringValueStackTop - 1] = 0;
       break;
     }
@@ -243,7 +291,7 @@ void RunBuiltin(int builtinId, FormatArgList* args, int line) {
         exit(1);
       }
       
-      PushStringValue(dict->entries[index].key);
+      PushStringValue(dict->entries[index].key, line);
       stringValueStackIsNone[stringValueStackTop - 1] = 0;
       break;
     }
@@ -305,16 +353,20 @@ void RunBuiltin(int builtinId, FormatArgList* args, int line) {
       FormatArg a = args->args[0];
       
       if(a.isNone) {
-        PushStringValue("");
+        PushStringValue("", line);
         stringValueStackIsNone[stringValueStackTop - 1] = 1;
       } else {
         char* text = DupString(a.stringValue);
+        
+        if(text == NULL) {
+          FailOutOfMemory(line);
+        }
         
         for(int i = 0; text[i] != '\0'; i++) {
           text[i] = builtinId == BUILTIN_UPPER ? toupper((unsigned char) text[i]) : tolower((unsigned char) text[i]);
         }
         
-        PushStringValue(text);
+        PushStringValue(text, line);
         stringValueStackIsNone[stringValueStackTop - 1] = 0;
         free(text);
       }
@@ -325,7 +377,7 @@ void RunBuiltin(int builtinId, FormatArgList* args, int line) {
       FormatArg a = args->args[0];
       
       if(a.isNone) {
-        PushStringValue("");
+        PushStringValue("", line);
         stringValueStackIsNone[stringValueStackTop - 1] = 1;
       } else {
         int start = 0;
@@ -340,10 +392,15 @@ void RunBuiltin(int builtinId, FormatArgList* args, int line) {
         }
         
         char* text = malloc(end - start + 1);
+        
+        if(text == NULL) {
+          FailOutOfMemory(line);
+        }
+        
         memcpy(text, a.stringValue + start, end - start);
         text[end - start] = '\0';
         
-        PushStringValue(text);
+        PushStringValue(text, line);
         stringValueStackIsNone[stringValueStackTop - 1] = 0;
         free(text);
       }
@@ -377,8 +434,12 @@ void PushFormatArg(VarType type, double numberValue, int isNone, const char* str
   FormatArgList* list = &formatArgListStack[formatArgListTop - 1];
   
   if(list->count >= list->capacity) {
+    if(list->capacity > INT_MAX / 2 / (int) sizeof(FormatArg)) {
+      FailOutOfMemory(-1);
+    }
+    
     list->capacity = list->capacity == 0 ? 8 : list->capacity * 2;
-    list->args = realloc(list->args, list->capacity * sizeof(FormatArg));
+    list->args = CheckRealloc(list->args, (size_t) list->capacity * sizeof(FormatArg), -1);
   }
   
   FormatArg* slot = &list->args[list->count++];
@@ -387,6 +448,10 @@ void PushFormatArg(VarType type, double numberValue, int isNone, const char* str
   slot->numberValue = numberValue;
   slot->isNone = isNone;
   slot->stringValue = stringValue != NULL ? DupString(stringValue) : NULL;
+  
+  if(stringValue != NULL && slot->stringValue == NULL) {
+    FailOutOfMemory(-1);
+  }
   slot->dict = NULL;
 }
 
@@ -420,13 +485,19 @@ void AppendFormattedArg(char** out, int* outCap, int* outLen, char specifier, Fo
     
     const char* text = arg.isNone ? "NONE" : arg.stringValue;
     
-    while(*out == NULL || *outLen + (int) strlen(text) + 1 >= *outCap) {
+    int addLen = (int) strlen(text);
+    
+    while(*out == NULL || *outLen + addLen + 1 >= *outCap) {
+      if(*outCap > INT_MAX / 2) {
+        FailOutOfMemory(line);
+      }
+      
       *outCap = *outCap == 0 ? 64 : *outCap * 2;
-      *out = realloc(*out, *outCap);
+      *out = CheckRealloc(*out, (size_t) *outCap, line);
     }
     
     strcpy(*out + *outLen, text);
-    *outLen += strlen(text);
+    *outLen += addLen;
     return;
   }
   
@@ -464,13 +535,19 @@ void AppendFormattedArg(char** out, int* outCap, int* outLen, char specifier, Fo
     exit(1);
   }
   
-  while(*out == NULL || *outLen + (int) strlen(piece) + 1 >= *outCap) {
+  int addLen = (int) strlen(piece);
+  
+  while(*out == NULL || *outLen + addLen + 1 >= *outCap) {
+    if(*outCap > INT_MAX / 2) {
+      FailOutOfMemory(line);
+    }
+    
     *outCap = *outCap == 0 ? 64 : *outCap * 2;
-    *out = realloc(*out, *outCap);
+    *out = CheckRealloc(*out, (size_t) *outCap, line);
   }
   
   strcpy(*out + *outLen, piece);
-  *outLen += strlen(piece);
+  *outLen += addLen;
 }
 
 // Walk a format string left to right, copying literal text through as-is and
@@ -488,8 +565,12 @@ char* BuildFormattedString(const char* fmt, FormatArgList* list, int line) {
       char percent[2] = "%";
       
       while(out == NULL || outLen + 2 >= outCap) {
+        if(outCap > INT_MAX / 2) {
+          FailOutOfMemory(line);
+        }
+        
         outCap = outCap == 0 ? 64 : outCap * 2;
-        out = realloc(out, outCap);
+        out = CheckRealloc(out, (size_t) outCap, line);
       }
       
       strcpy(out + outLen, percent);
@@ -513,8 +594,12 @@ char* BuildFormattedString(const char* fmt, FormatArgList* list, int line) {
     char single[2] = {fmt[i], '\0'};
     
     while(out == NULL || outLen + 2 >= outCap) {
+      if(outCap > INT_MAX / 2) {
+        FailOutOfMemory(line);
+      }
+      
       outCap = outCap == 0 ? 64 : outCap * 2;
-      out = realloc(out, outCap);
+      out = CheckRealloc(out, (size_t) outCap, line);
     }
     
     strcpy(out + outLen, single);
@@ -586,12 +671,14 @@ int CheckBounds(double rawIndex, int size, int line) {
 
 // Check that a requested allocation of 'count' elements of 'elementSize' bytes
 // each stays within a sane total, stopping the program with a clear error if not.
-void CheckAllocationSize(long count, long elementSize, int line) {
-  double totalBytes = (double) count * (double) elementSize;
+void CheckAllocationSize(long long count, long long elementSize, int line) {
+  // 'count' and 'elementSize' can both be near INT_MAX, so multiply in 64-bit
+  // integer arithmetic (the double version could silently round near the cap).
+  long long totalBytes = count * elementSize;
   
   if(totalBytes > MAX_SAFE_ALLOCATION_BYTES) {
     printf("%s (%d) : Requested storage (%.0f MB) exceeds the safety limit of %ld MB\n",
-      LocationFile(line), LocationLine(line), totalBytes / (1024 * 1024), MAX_SAFE_ALLOCATION_BYTES / (1024 * 1024));
+      LocationFile(line), LocationLine(line), (double) totalBytes / (1024 * 1024), MAX_SAFE_ALLOCATION_BYTES / (1024 * 1024));
     exit(1);
   }
 }
@@ -641,10 +728,10 @@ void FreeVariableStorage(Variable* v) {
 }
 
 void AllocateNumberStorage(Variable* v, int size, int line) {
-  CheckAllocationSize(size, sizeof(double) + sizeof(int), line);
+  CheckAllocationSize(size, (long long) sizeof(double) + (long long) sizeof(int), line);
   
-  v->numbers = calloc(size, sizeof(double));
-  v->isNone = malloc(size * sizeof(int));
+  v->numbers = calloc((size_t) size, sizeof(double));
+  v->isNone = malloc((size_t) size * sizeof(int));
   
   if(v->numbers == NULL || v->isNone == NULL) {
     printf("%s (%d) : Failed to allocate array of size %d\n", LocationFile(line), LocationLine(line), size);
@@ -656,10 +743,10 @@ void AllocateNumberStorage(Variable* v, int size, int line) {
 // to 'strSize' characters, stopping the program with a clear error if memory
 // could not be obtained.
 void AllocateStringStorage(Variable* v, int size, int strSize, int line) {
-  CheckAllocationSize(size, strSize + 1 + sizeof(char*) + sizeof(int), line);
+  CheckAllocationSize(size, (long long) strSize + 1 + (long long) sizeof(char*) + (long long) sizeof(int), line);
   
-  v->strings = malloc(size * sizeof(char*));
-  v->isNone = malloc(size * sizeof(int));
+  v->strings = malloc((size_t) size * sizeof(char*));
+  v->isNone = malloc((size_t) size * sizeof(int));
   
   if(v->strings == NULL || v->isNone == NULL) {
     printf("%s (%d) : Failed to allocate array of size %d\n", LocationFile(line), LocationLine(line), size);
@@ -667,7 +754,7 @@ void AllocateStringStorage(Variable* v, int size, int strSize, int line) {
   }
   
   for(int i = 0; i < size; i++) {
-    v->strings[i] = calloc(strSize + 1, sizeof(char));
+    v->strings[i] = calloc((size_t) strSize + 1, sizeof(char));
     
     if(v->strings[i] == NULL) {
       printf("%s (%d) : Failed to allocate string storage\n", LocationFile(line), LocationLine(line));
@@ -815,6 +902,10 @@ Variable* BindLocalSlot(int varIndex) {
     frame->slotRegistered[varIndex] = 1;
     
     localSlots[varIndex] = calloc(1, sizeof(Variable));
+    
+    if(localSlots[varIndex] == NULL) {
+      FailOutOfMemory(-1);
+    }
   }
   
   return localSlots[varIndex];
@@ -827,6 +918,10 @@ char** TokenizeWhitespace(const char* text, int* outCount) {
   int tokenCount = 0;
   int tokenCapacity = 8;
   char** tokens = malloc(tokenCapacity * sizeof(char*));
+  
+  if(tokens == NULL) {
+    FailOutOfMemory(-1);
+  }
   
   int i = 0;
   
@@ -846,13 +941,22 @@ char** TokenizeWhitespace(const char* text, int* outCount) {
     }
     
     if(tokenCount >= tokenCapacity) {
+      if(tokenCapacity > INT_MAX / 2 / (int) sizeof(char*)) {
+        FailOutOfMemory(-1);
+      }
+      
       tokenCapacity *= 2;
-      tokens = realloc(tokens, tokenCapacity * sizeof(char*));
+      tokens = CheckRealloc(tokens, (size_t) tokenCapacity * sizeof(char*), -1);
     }
     
     int len = i - start;
     
     tokens[tokenCount] = malloc(len + 1);
+    
+    if(tokens[tokenCount] == NULL) {
+      FailOutOfMemory(-1);
+    }
+    
     memcpy(tokens[tokenCount], &text[start], len);
     tokens[tokenCount][len] = '\0';
     tokenCount++;
@@ -1818,6 +1922,10 @@ void VMRun(Instruction* code, int count, char* filename) {
         Variable* src = ResolveVariable(instruction.varIndex, instruction.isLocal);
         Variable* buffer = calloc(1, sizeof(Variable));
         
+        if(buffer == NULL) {
+          FailOutOfMemory(instruction.line);
+        }
+        
         buffer->type = src->type;
         buffer->arraySize = src->arraySize;
         buffer->strSize = src->strSize;
@@ -1892,12 +2000,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         
         int idx = CheckBounds(Pop(), src->arraySize, instruction.line);
         
-        if(stringValueStackTop >= MAX_STRING_STACK) {
-          printf("%s (%d) : Stack overflow: too many nested string arguments/returns\n", LocationFile(instruction.line), LocationLine(instruction.line));
-          exit(1);
-        }
-        
-        PushStringValue(src->strings[idx]);
+        PushStringValue(src->strings[idx], instruction.line);
         stringValueStackIsNone[stringValueStackTop - 1] = src->isNone[idx];
         
         FreeVariableStorage(src);
@@ -1915,20 +2018,15 @@ void VMRun(Instruction* code, int count, char* filename) {
         break;
       }
       case OP_PUSH_STRING_VALUE: {
-        if(stringValueStackTop >= MAX_STRING_STACK) {
-          printf("%s (%d) : Stack overflow: too many nested string arguments/returns\n", LocationFile(instruction.line), LocationLine(instruction.line));
-          exit(1);
-        }
-        
         if(instruction.storeNone) {
-          PushStringValue("");
+          PushStringValue("", instruction.line);
           stringValueStackIsNone[stringValueStackTop - 1] = 1;
         } else {
           int isNone = 0;
           
           char* value = ResolveStoreSource(instruction, &isNone);
           
-          PushStringValue(value);
+          PushStringValue(value, instruction.line);
           stringValueStackIsNone[stringValueStackTop - 1] = isNone;
           
           free(value);
@@ -1944,12 +2042,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         // once-evaluated broadcast string across every slot of a string
         // array parameter, without re-evaluating (and possibly re-running
         // a function call) for every element.
-        if(stringValueStackTop >= MAX_STRING_STACK) {
-          printf("%s (%d) : Stack overflow: too many nested string arguments/returns\n", LocationFile(instruction.line), LocationLine(instruction.line));
-          exit(1);
-        }
-        
-        PushStringValue(stringValueStack[stringValueStackTop - 1]);
+        PushStringValue(stringValueStack[stringValueStackTop - 1], instruction.line);
         stringValueStackIsNone[stringValueStackTop - 1] = stringValueStackIsNone[stringValueStackTop - 2];
         break;
       }
@@ -1968,12 +2061,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         // string-value stack instead.
         Variable* v = ResolveVariable(instruction.varIndex, instruction.isLocal);
         
-        if(stringValueStackTop >= MAX_STRING_STACK) {
-          printf("%s (%d) : Stack overflow: too many nested string arguments/returns\n", LocationFile(instruction.line), LocationLine(instruction.line));
-          exit(1);
-        }
-        
-        PushStringValue(v->strings[instruction.elementIndex]);
+        PushStringValue(v->strings[instruction.elementIndex], instruction.line);
         stringValueStackIsNone[stringValueStackTop - 1] = v->isNone[instruction.elementIndex];
         break;
       }
@@ -2005,21 +2093,16 @@ void VMRun(Instruction* code, int count, char* filename) {
           free(prompt);
         }
         
-        if(stringValueStackTop >= MAX_STRING_STACK) {
-          printf("%s (%d) : Stack overflow: too many nested string arguments/returns\n", LocationFile(instruction.line), LocationLine(instruction.line));
-          exit(1);
-        }
-        
         char* line = ReadLine(stdin);
         
         if(line == NULL) {
           // EOF or a read error: nothing meaningful was entered
-          PushStringValue("");
+          PushStringValue("", instruction.line);
           stringValueStackIsNone[stringValueStackTop - 1] = 1;
         } else {
           line[strcspn(line, "\r\n")] = '\0';
           
-          PushStringValue(line);
+          PushStringValue(line, instruction.line);
           stringValueStackIsNone[stringValueStackTop - 1] = 0;
         }
         
@@ -2066,7 +2149,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         FreeFormatArgList(list);
         formatArgListTop--;
         
-        PushStringValue(result);
+        PushStringValue(result, instruction.line);
         stringValueStackIsNone[stringValueStackTop - 1] = 0;
         
         free(fmt);
@@ -2102,6 +2185,11 @@ void VMRun(Instruction* code, int count, char* filename) {
           DictRef* passed = &dictRefStack[--dictRefTop];
           
           v->dicts = calloc(1, sizeof(Dict*));
+          
+          if(v->dicts == NULL) {
+            FailOutOfMemory(instruction.line);
+          }
+          
           v->dicts[0] = passed->owned ? passed->dict : DictClone(passed->dict);
           
           variableCount++;
@@ -2186,7 +2274,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         
         if(instruction.opcode == OP_DICT_GET_STR) {
           if(entry->type == VAR_NONE) {
-            PushStringValue("");
+            PushStringValue("", instruction.line);
             stringValueStackIsNone[stringValueStackTop - 1] = 1;
             break;
           }
@@ -2195,7 +2283,7 @@ void VMRun(Instruction* code, int count, char* filename) {
             DictTypeError(&instruction, key, name, entry, "not a str");
           }
           
-          PushStringValue(entry->string);
+          PushStringValue(entry->string, instruction.line);
           stringValueStackIsNone[stringValueStackTop - 1] = 0;
           break;
         }
@@ -2557,10 +2645,14 @@ void VMRun(Instruction* code, int count, char* filename) {
         
         int argCount = list->count > 0 ? list->count : 1;
         
-        VarType* argTypes = malloc(argCount * sizeof(VarType));
-        double* argNumbers = calloc(argCount, sizeof(double));
-        int* argIsNone = calloc(argCount, sizeof(int));
-        char** argStrings = calloc(argCount, sizeof(char*));
+        VarType* argTypes = malloc((size_t) argCount * sizeof(VarType));
+        double* argNumbers = calloc((size_t) argCount, sizeof(double));
+        int* argIsNone = calloc((size_t) argCount, sizeof(int));
+        char** argStrings = calloc((size_t) argCount, sizeof(char*));
+        
+        if(argTypes == NULL || argNumbers == NULL || argIsNone == NULL || argStrings == NULL) {
+          FailOutOfMemory(instruction.line);
+        }
         
         for(int i = 0; i < list->count; i++) {
           argTypes[i] = list->args[i].type;
@@ -2588,12 +2680,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         
         if(native->hasReturn) {
           if(native->returnType == VAR_STR) {
-            if(stringValueStackTop >= MAX_STRING_STACK) {
-              printf("%s (%d) : Stack overflow: too many nested string arguments/returns\n", LocationFile(instruction.line), LocationLine(instruction.line));
-              exit(1);
-            }
-            
-            PushStringValue(nativeResult.string != NULL ? nativeResult.string : "");
+            PushStringValue(nativeResult.string != NULL ? nativeResult.string : "", instruction.line);
             stringValueStackIsNone[stringValueStackTop - 1] = nativeResult.isNone;
           } else {
             Push(nativeResult.isNone ? 0 : nativeResult.number);
