@@ -91,11 +91,21 @@ int AddSourceFile(const char* openPath, const char* displayName) {
   if(sourceFileCount >= sourceFileCapacity) {
     sourceFileCapacity = sourceFileCapacity == 0 ? 8 : sourceFileCapacity * 2;
     sourceFiles = realloc(sourceFiles, sourceFileCapacity * sizeof(SourceFile));
+    
+    if(sourceFiles == NULL) {
+      return -1;
+    }
   }
   
   sourceFiles[sourceFileCount].openPath = DupString(openPath);
   sourceFiles[sourceFileCount].displayName = DupString(displayName);
   sourceFiles[sourceFileCount].canonicalPath = CanonicalPath(openPath);
+  
+  if(sourceFiles[sourceFileCount].openPath == NULL ||
+     sourceFiles[sourceFileCount].displayName == NULL ||
+     sourceFiles[sourceFileCount].canonicalPath == NULL) {
+    return -1;
+  }
   
   return sourceFileCount++;
 }
@@ -152,10 +162,15 @@ char* ReadFileText(const char* path) {
     return NULL;
   }
   
-  char* buffer = malloc(size + 1);
+  char* buffer = malloc((size_t) size + 1);
+  
+  if(buffer == NULL) {
+    fclose(file);
+    return NULL;
+  }
   
   // Text mode can read fewer bytes than the file size (line endings)
-  size_t count = fread(buffer, 1, size, file);
+  size_t count = fread(buffer, 1, (size_t) size, file);
   
   buffer[count] = '\0';
   

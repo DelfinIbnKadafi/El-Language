@@ -1,15 +1,26 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <limits.h>
 #include "lexer.h"
 #include "source.h"
+
+static void LexerOutOfMemory(void) {
+  printf("Out of memory\n");
+  exit(1);
+}
 
 // Copy a string onto the heap. Used instead of the non-standard strdup() to
 // stay within -std=c99.
 char* DupString(const char* text) {
-  char* copy = malloc(strlen(text) + 1);
+  size_t length = strlen(text);
+  char* copy = malloc(length + 1);
   
-  strcpy(copy, text);
+  if(copy == NULL) {
+    LexerOutOfMemory();
+  }
+  
+  memcpy(copy, text, length + 1);
   
   return copy;
 }
@@ -18,8 +29,16 @@ char* DupString(const char* text) {
 // Always leaves room for a trailing '\0' after the append.
 void AppendChar(char** buffer, int* capacity, int* length, char c) {
   if(*length + 1 >= *capacity) {
+    if(*capacity > INT_MAX / 2) {
+      LexerOutOfMemory();
+    }
+    
     *capacity *= 2;
     *buffer = realloc(*buffer, *capacity);
+    
+    if(*buffer == NULL) {
+      LexerOutOfMemory();
+    }
   }
   
   (*buffer)[(*length)++] = c;
@@ -75,8 +94,16 @@ void LexerInit(char* input) {
 
 void LexerPushSource(char* input, int fileId) {
   if(pausedCount >= pausedCapacity) {
+    if(pausedCapacity > INT_MAX / 2 / (int) sizeof(LexerState)) {
+      LexerOutOfMemory();
+    }
+    
     pausedCapacity = pausedCapacity == 0 ? 8 : pausedCapacity * 2;
-    pausedStates = realloc(pausedStates, pausedCapacity * sizeof(LexerState));
+    pausedStates = realloc(pausedStates, (size_t) pausedCapacity * sizeof(LexerState));
+    
+    if(pausedStates == NULL) {
+      LexerOutOfMemory();
+    }
   }
   
   // Pause the current file exactly where it is
@@ -421,9 +448,13 @@ Token LexerReadToken() {
     // Skip closing quote
     if(source[position] == '"') {
       position++;
+      token.type = TOKEN_LIT_STRING;
+      return token;
     }
     
-    token.type = TOKEN_LIT_STRING;
+    // An unterminated string would otherwise be silently accepted, hiding the
+    // real mistake and confusing later parsing.
+    token.type = TOKEN_ERROR;
     return token;
   }
   
