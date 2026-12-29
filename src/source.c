@@ -220,7 +220,11 @@ char* JoinPath(const char* directory, const char* name) {
   int length = (int) strlen(directory);
   int needsSeparator = !IsSeparator(directory[length - 1]);
   
-  char* joined = malloc(length + strlen(name) + 2);
+  char* joined = malloc((size_t) length + strlen(name) + 2);
+  
+  if(joined == NULL) {
+    return NULL;
+  }
   
   strcpy(joined, directory);
   
@@ -252,7 +256,11 @@ char* DirectoryOfPath(const char* path) {
     return DupString("/");
   }
   
-  char* directory = malloc(lastSeparator + 1);
+  char* directory = malloc((size_t) lastSeparator + 1);
+  
+  if(directory == NULL) {
+    return NULL;
+  }
   
   memcpy(directory, path, lastSeparator);
   
@@ -264,10 +272,17 @@ char* DirectoryOfPath(const char* path) {
 char* NormalizePath(const char* path) {
   int length = (int) strlen(path);
   
-  char* result = malloc(length + 1);
+  char* result = malloc((size_t) length + 1);
   
   // Start index in 'result' of every part kept so far
-  int* partStarts = malloc((length + 1) * sizeof(int));
+  int* partStarts = malloc(((size_t) length + 1) * sizeof(int));
+  
+  if(result == NULL || partStarts == NULL) {
+    free(result);
+    free(partStarts);
+    return DupString(path);
+  }
+  
   int partCount = 0;
   int resultLength = 0;
   
