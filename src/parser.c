@@ -6540,8 +6540,15 @@ void DeclarePluginNatives(int line, int first) {
     }
     
     if(functionSymbolCount >= functionSymbolCapacity) {
-      functionSymbolCapacity = functionSymbolCapacity == 0 ? 16 : functionSymbolCapacity * 2;
-      functionSymbols = realloc(functionSymbols, functionSymbolCapacity * sizeof(FunctionSymbol));
+      int newCapacity = functionSymbolCapacity == 0 ? 16 : functionSymbolCapacity * 2;
+      FunctionSymbol* newSymbols = realloc(functionSymbols, (size_t) newCapacity * sizeof(FunctionSymbol));
+
+      if(newSymbols == NULL) {
+        ParserOutOfMemory();
+      }
+
+      functionSymbolCapacity = newCapacity;
+      functionSymbols = newSymbols;
     }
     
     FunctionSymbol* func = &functionSymbols[functionSymbolCount++];
@@ -6554,11 +6561,25 @@ void DeclarePluginNatives(int line, int first) {
     
     func->paramCount = native->paramCount;
     func->paramCapacity = slots;
-    func->paramTypes = calloc(slots, sizeof(VarType));
-    func->paramVarIndex = calloc(slots, sizeof(int));
-    func->paramStrSize = calloc(slots, sizeof(int));
-    func->paramIsArray = calloc(slots, sizeof(int));
-    func->paramArraySize = calloc(slots, sizeof(int));
+    func->paramTypes = calloc((size_t) slots, sizeof(VarType));
+    func->paramVarIndex = calloc((size_t) slots, sizeof(int));
+    func->paramStrSize = calloc((size_t) slots, sizeof(int));
+    func->paramIsArray = calloc((size_t) slots, sizeof(int));
+    func->paramArraySize = calloc((size_t) slots, sizeof(int));
+
+    if(func->paramTypes == NULL || func->paramVarIndex == NULL || func->paramStrSize == NULL || func->paramIsArray == NULL || func->paramArraySize == NULL) {
+      free(func->paramTypes);
+      free(func->paramVarIndex);
+      free(func->paramStrSize);
+      free(func->paramIsArray);
+      free(func->paramArraySize);
+      func->paramTypes = NULL;
+      func->paramVarIndex = NULL;
+      func->paramStrSize = NULL;
+      func->paramIsArray = NULL;
+      func->paramArraySize = NULL;
+      ParserOutOfMemory();
+    }
     
     for(int p = 0; p < native->paramCount; p++) {
       func->paramTypes[p] = native->paramTypes[p];
@@ -6604,17 +6625,36 @@ void LoadLibraryPlugins(int line, char* name, char* libraryDirectory, JsonValue*
     forThisSystem++;
     
     char* openPath = JoinPath(libraryDirectory, fileName);
-    
     char* displayBase = malloc(strlen("library/") + strlen(name) + 1);
+
+    if(openPath == NULL || displayBase == NULL) {
+      free(fileName);
+      free(openPath);
+      free(displayBase);
+      ParserOutOfMemory();
+    }
     
     sprintf(displayBase, "library/%s", name);
     
     char* displayName = JoinPath(displayBase, fileName);
+
+    if(displayName == NULL) {
+      free(fileName);
+      free(openPath);
+      free(displayBase);
+      ParserOutOfMemory();
+    }
     
     FILE* probe = fopen(openPath, "rb");
     
     if(probe == NULL) {
-      CompileError(line, "Plugin \"%s\" not found (expected %s)", displayName, openPath);
+      char missing[512];
+      snprintf(missing, sizeof(missing), "Plugin \"%s\" not found (expected %s)", displayName, openPath);
+      free(fileName);
+      free(openPath);
+      free(displayBase);
+      free(displayName);
+      CompileError(line, "%s", missing);
     }
     
     fclose(probe);
@@ -6718,8 +6758,17 @@ Token ParseLibraryStatement(Token libraryToken) {
     LoadLibraryPlugins(line, name, libraryDirectory, pluginList);
   }
   
-  char** texts = malloc((fileCount > 0 ? fileCount : 1) * sizeof(char*));
-  int* fileIds = malloc((fileCount > 0 ? fileCount : 1) * sizeof(int));
+  char** texts = malloc((size_t) (fileCount > 0 ? fileCount : 1) * sizeof(char*));
+  int* fileIds = malloc((size_t) (fileCount > 0 ? fileCount : 1) * sizeof(int));
+
+  if(texts == NULL || fileIds == NULL) {
+    free(texts);
+    free(fileIds);
+    free(jsonPath);
+    free(libraryDirectory);
+    JsonFree(root);
+    ParserOutOfMemory();
+  }
   int loaded = 0;
   
   for(int i = 0; i < fileCount; i++) {
@@ -6743,12 +6792,33 @@ Token ParseLibraryStatement(Token libraryToken) {
     }
     
     char* openPath = JoinPath(libraryDirectory, file->string);
-    
     char* displayBase = malloc(strlen("library/") + strlen(name) + 1);
+
+    if(openPath == NULL || displayBase == NULL) {
+      free(openPath);
+      free(displayBase);
+      free(texts);
+      free(fileIds);
+      free(jsonPath);
+      free(libraryDirectory);
+      JsonFree(root);
+      ParserOutOfMemory();
+    }
     
     sprintf(displayBase, "library/%s", name);
     
     char* displayName = JoinPath(displayBase, file->string);
+
+    if(displayName == NULL) {
+      free(openPath);
+      free(displayBase);
+      free(texts);
+      free(fileIds);
+      free(jsonPath);
+      free(libraryDirectory);
+      JsonFree(root);
+      ParserOutOfMemory();
+    }
     
     int fileId = PrepareInclude(line, openPath, displayName, &texts[loaded]);
     
