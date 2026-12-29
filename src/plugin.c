@@ -114,11 +114,22 @@ int PluginResolveFileName(const char* entry, char** resolved) {
   
   if(extensionLength > 0) {
     *resolved = malloc(length + 1);
-    strcpy(*resolved, entry);
+    
+    if(*resolved == NULL) {
+      return 0;
+    }
+    
+    memcpy(*resolved, entry, length + 1);
   } else {
-    *resolved = malloc(length + strlen(PLUGIN_EXTENSION) + 1);
-    strcpy(*resolved, entry);
-    strcat(*resolved, PLUGIN_EXTENSION);
+    size_t extensionLengthText = strlen(PLUGIN_EXTENSION);
+    *resolved = malloc(length + extensionLengthText + 1);
+    
+    if(*resolved == NULL) {
+      return 0;
+    }
+    
+    memcpy(*resolved, entry, length);
+    memcpy(*resolved + length, PLUGIN_EXTENSION, extensionLengthText + 1);
   }
   
   return 1;
@@ -136,11 +147,11 @@ static void LoaderError(char* error, int errorSize) {
     end[-1] = '\0';
   }
   
-  snprintf(error, errorSize, "error %lu%s%s", (unsigned long) code, text[0] != '\0' ? ": " : "", text);
+  snprintf(error, (size_t) errorSize, "error %lu%s%.200s", (unsigned long) code, text[0] != '\0' ? ": " : "", text);
 #else
   const char* text = dlerror();
   
-  snprintf(error, errorSize, "%s", text != NULL ? text : "unknown error");
+  snprintf(error, (size_t) errorSize, "%s", text != NULL ? text : "unknown error");
 #endif
 }
 
@@ -149,6 +160,10 @@ static void* OpenLibrary(const char* path) {
   // LoadLibrary wants '\' and, with this flag, also looks for the DLLs the
   // plugin itself needs in the plugin's own folder
   char* windowsPath = malloc(strlen(path) + 1);
+  
+  if(windowsPath == NULL) {
+    return NULL;
+  }
   
   strcpy(windowsPath, path);
   
@@ -296,8 +311,18 @@ static int RegisterNative(const char* signature, ELNative function) {
       }
       
       if(native.paramCount >= capacity) {
-        capacity = capacity == 0 ? 4 : capacity * 2;
-        native.paramTypes = realloc(native.paramTypes, capacity * sizeof(VarType));
+        int newCapacity = capacity == 0 ? 4 : capacity * 2;
+        VarType* newTypes = realloc(native.paramTypes, (size_t) newCapacity * sizeof(VarType));
+        
+        if(newTypes == NULL) {
+          snprintf(registerError, sizeof(registerError), "Out of memory while registering native function");
+          registerFailed = 1;
+          free(native.paramTypes);
+          return 0;
+        }
+        
+        capacity = newCapacity;
+        native.paramTypes = newTypes;
       }
       
       native.paramTypes[native.paramCount++] = type;
@@ -345,6 +370,14 @@ static int RegisterNative(const char* signature, ELNative function) {
   }
   
   native.name = malloc(nameLength + 1);
+  
+  if(native.name == NULL) {
+    snprintf(registerError, sizeof(registerError), "Out of memory while registering native function");
+    registerFailed = 1;
+    free(native.paramTypes);
+    return 0;
+  }
+  
   memcpy(native.name, nameStart, nameLength);
   native.name[nameLength] = '\0';
   
@@ -352,8 +385,19 @@ static int RegisterNative(const char* signature, ELNative function) {
   native.pluginIndex = loadingPlugin;
   
   if(nativeCount >= nativeCapacity) {
-    nativeCapacity = nativeCapacity == 0 ? 16 : nativeCapacity * 2;
-    natives = realloc(natives, nativeCapacity * sizeof(PluginNative));
+    int newCapacity = nativeCapacity == 0 ? 16 : nativeCapacity * 2;
+    PluginNative* newNatives = realloc(natives, (size_t) newCapacity * sizeof(PluginNative));
+    
+    if(newNatives == NULL) {
+      snprintf(registerError, sizeof(registerError), "Out of memory while registering native function");
+      registerFailed = 1;
+      free(native.name);
+      free(native.paramTypes);
+      return 0;
+    }
+    
+    nativeCapacity = newCapacity;
+    natives = newNatives;
   }
   
   natives[nativeCount++] = native;
@@ -497,11 +541,18 @@ static void ReturnStr(ELCall* call, const char* value) {
   }
   
   const char* text = value != NULL ? value : "";
+  size_t length = strlen(text);
+  char* copy = malloc(length + 1);
+  
+  if(copy == NULL) {
+    CallFail(call, "Out of memory while returning string from plugin function '%s'", call->native->name);
+    return;
+  }
+  
+  memcpy(copy, text, length + 1);
   
   free(call->retString);
-  
-  call->retString = malloc(strlen(text) + 1);
-  strcpy(call->retString, text);
+  call->retString = copy;
   
   call->returned = 1;
   call->retIsNone = 0;
@@ -589,16 +640,35 @@ int PluginLoad(const char* path, const char* displayName, int* firstNative, char
   }
   
   if(pluginCount >= pluginCapacity) {
-    pluginCapacity = pluginCapacity == 0 ? 4 : pluginCapacity * 2;
-    plugins = realloc(plugins, pluginCapacity * sizeof(LoadedPlugin));
+    int newCapacity = pluginCapacity == 0 ? 4 : pluginCapacity * 2;
+    LoadedPlugin* newPlugins = realloc(plugins, (size_t) newCapacity * sizeof(LoadedPlugin));
+    
+    if(newPlugins == NULL) {
+      snprintf(error, errorSize, "Out of memory while loading plugin \"%s\"", displayName);
+      CloseLibrary(handle);
+      return PLUGIN_FAILED;
+    }
+    
+    pluginCapacity = newCapacity;
+    plugins = newPlugins;
   }
   
   LoadedPlugin* plugin = &plugins[pluginCount];
   
   plugin->path = malloc(strlen(path) + 1);
-  strcpy(plugin->path, path);
-  
   plugin->displayName = malloc(strlen(displayName) + 1);
+  
+  if(plugin->path == NULL || plugin->displayName == NULL) {
+    free(plugin->path);
+    free(plugin->displayName);
+    plugin->path = NULL;
+    plugin->displayName = NULL;
+    snprintf(error, errorSize, "Out of memory while loading plugin \"%s\"", displayName);
+    CloseLibrary(handle);
+    return PLUGIN_FAILED;
+  }
+  
+  strcpy(plugin->path, path);
   strcpy(plugin->displayName, displayName);
   
   plugin->handle = handle;
@@ -691,6 +761,12 @@ int PluginCallNative(int index, const VarType* types, const double* numbers,
       
       if(native->returnType == VAR_STR) {
         result->string = malloc(1);
+        
+        if(result->string == NULL) {
+          snprintf(error, errorSize, "Out of memory while calling plugin function '%s'", native->name);
+          return 0;
+        }
+        
         result->string[0] = '\0';
       }
     } else if(native->returnType == VAR_STR) {
