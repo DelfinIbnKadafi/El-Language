@@ -4251,6 +4251,7 @@ Token ParseVarDeclaration() {
     declareInstr.isArray = 1;
     declareInstr.arraySize = arraySize;
     declareInstr.strSize = strSize;
+    declareInstr.line = name.line;
     
     declareInstr.text = name.value;
     
@@ -4471,6 +4472,7 @@ Token ParseVarDeclaration() {
     instruction.srcIsLocal = value.srcIsLocal;
     instruction.sourceFromArgStack = value.sourceFromArgStack;
     instruction.sourceFromReturnedArrIndex = value.sourceFromReturnedArrIndex;
+    instruction.line = name.line;
     
     instruction.text = name.value;
     
@@ -4528,6 +4530,7 @@ Token ParseVarDeclaration() {
     instruction.isLocal = symbols[index].isLocal;
     instruction.storeNone = storeNone;
     instruction.propagateNone = propagateNone;
+    instruction.line = name.line;
     
     instruction.text = name.value;
     
@@ -4589,6 +4592,7 @@ Token ParseVarDeclaration() {
   instruction.isLocal = symbols[index].isLocal;
   instruction.storeNone = storeNone;
   instruction.propagateNone = propagateNone;
+  instruction.line = name.line;
   
   instruction.text = name.value;
   
