@@ -59,6 +59,11 @@ void JsonSkipSpace() {
 JsonValue* JsonNew(JsonType type) {
   JsonValue* value = calloc(1, sizeof(JsonValue));
   
+  if(value == NULL) {
+    JsonFail("Out of memory");
+    return NULL;
+  }
+  
   value->type = type;
   
   return value;
@@ -150,6 +155,11 @@ char* JsonParseString() {
   int capacity = 32;
   int index = 0;
   char* buffer = malloc(capacity);
+  
+  if(buffer == NULL) {
+    JsonFail("Out of memory");
+    return NULL;
+  }
   
   while(jsonText[jsonPosition] != '"') {
     char c = jsonText[jsonPosition];
@@ -264,6 +274,11 @@ JsonValue* JsonParseValue() {
     jsonPosition++;
     
     JsonValue* value = JsonNew(isObject ? JSON_OBJECT : JSON_ARRAY);
+    
+    if(value == NULL) {
+      return NULL;
+    }
+    
     int capacity = 0;
     
     JsonSkipSpace();
@@ -315,12 +330,34 @@ JsonValue* JsonParseValue() {
       }
       
       if(value->count >= capacity) {
-        capacity = capacity == 0 ? 4 : capacity * 2;
-        value->items = realloc(value->items, capacity * sizeof(JsonValue*));
+        int newCapacity = capacity == 0 ? 4 : capacity * 2;
+        JsonValue** newItems = realloc(value->items, (size_t) newCapacity * sizeof(JsonValue*));
+        
+        if(newItems == NULL) {
+          JsonFail("Out of memory");
+          free(key);
+          JsonFree(item);
+          JsonFree(value);
+          return NULL;
+        }
+        
+        value->items = newItems;
         
         if(isObject) {
-          value->keys = realloc(value->keys, capacity * sizeof(char*));
+          char** newKeys = realloc(value->keys, (size_t) newCapacity * sizeof(char*));
+          
+          if(newKeys == NULL) {
+            JsonFail("Out of memory");
+            free(key);
+            JsonFree(item);
+            JsonFree(value);
+            return NULL;
+          }
+          
+          value->keys = newKeys;
         }
+        
+        capacity = newCapacity;
       }
       
       value->items[value->count] = item;
@@ -387,9 +424,14 @@ JsonValue* JsonParseValue() {
       length++;
     }
     
-    char* digits = malloc(length + 1);
+    char* digits = malloc((size_t) length + 1);
     
-    memcpy(digits, &jsonText[jsonPosition], length);
+    if(digits == NULL) {
+      JsonFail("Out of memory");
+      return NULL;
+    }
+    
+    memcpy(digits, &jsonText[jsonPosition], (size_t) length);
     
     digits[length] = '\0';
     
