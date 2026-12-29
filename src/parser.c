@@ -2425,7 +2425,11 @@ Token EmitFormatArgsAndBuild(Token fmtToken, StringResult fmtValue, LexerTokenTy
   
   if(fmtToken.type == TOKEN_LIT_STRING) {
     int cap = 8;
-    knownSpecifiers = malloc(cap);
+    knownSpecifiers = malloc((size_t) cap);
+
+    if(knownSpecifiers == NULL) {
+      ParserOutOfMemory();
+    }
     
     for(int i = 0; fmtToken.value[i] != '\0'; i++) {
       if(fmtToken.value[i] == '%' && fmtToken.value[i + 1] == '%') {
@@ -2437,8 +2441,16 @@ Token EmitFormatArgsAndBuild(Token fmtToken, StringResult fmtValue, LexerTokenTy
          (fmtToken.value[i + 1] == 's' || fmtToken.value[i + 1] == 'd' ||
           fmtToken.value[i + 1] == 'f' || fmtToken.value[i + 1] == 'b')) {
         if(knownSpecifierCount >= cap) {
-          cap *= 2;
-          knownSpecifiers = realloc(knownSpecifiers, cap);
+          int newCap = cap * 2;
+          char* newSpecifiers = realloc(knownSpecifiers, (size_t) newCap);
+
+          if(newSpecifiers == NULL) {
+            free(knownSpecifiers);
+            ParserOutOfMemory();
+          }
+
+          cap = newCap;
+          knownSpecifiers = newSpecifiers;
         }
         
         knownSpecifiers[knownSpecifierCount++] = fmtToken.value[i + 1];
@@ -2548,6 +2560,10 @@ StringResult ParseFormatCall(Token formatToken) {
 Token ParseScanInputStatement(Token fmtToken) {
   int specifierCount = 0;
   char* specifiers = malloc(strlen(fmtToken.value) + 1);
+
+  if(specifiers == NULL) {
+    ParserOutOfMemory();
+  }
   
   for(int i = 0; fmtToken.value[i] != '\0'; i++) {
     if(fmtToken.value[i] == '%' && fmtToken.value[i + 1] == '%') {
@@ -2565,23 +2581,46 @@ Token ParseScanInputStatement(Token fmtToken) {
   
   int varCapacity = 8;
   int varCount = 0;
-  int* varIndex = malloc(varCapacity * sizeof(int));
-  int* varIsLocal = malloc(varCapacity * sizeof(int));
+  int* varIndex = malloc((size_t) varCapacity * sizeof(int));
+  int* varIsLocal = malloc((size_t) varCapacity * sizeof(int));
+
+  if(varIndex == NULL || varIsLocal == NULL) {
+    free(specifiers);
+    free(varIndex);
+    free(varIsLocal);
+    ParserOutOfMemory();
+  }
   
   Token token = LexerNext();
   
   while(1) {
+    if(token.type == TOKEN_ERROR) {
+      free(specifiers);
+      free(varIndex);
+      free(varIsLocal);
+      CompileError(token.line, "%s", token.value);
+    }
+
     if(token.type != TOKEN_IDENTIFIER) {
+      free(specifiers);
+      free(varIndex);
+      free(varIsLocal);
       CompileError(token.line, "Expected a variable name");
     }
     
     int index = FindSymbol(token.value);
     
     if(index == -1) {
+      free(specifiers);
+      free(varIndex);
+      free(varIsLocal);
       CompileError(token.line, "Undefined symbol \"%s\"", token.value);
     }
     
     if(symbols[index].isArray) {
+      free(specifiers);
+      free(varIndex);
+      free(varIsLocal);
       CompileError(token.line, "Variable '%s' is an array; input with a format string can only fill plain variables", token.value);
     }
     
@@ -2594,14 +2633,28 @@ Token ParseScanInputStatement(Token fmtToken) {
         ((specifier == 'd' || specifier == 'f') && (type == VAR_INT || type == VAR_FLOAT));
       
       if(!ok) {
+        free(specifiers);
+        free(varIndex);
+        free(varIsLocal);
         CompileError(token.line, "Variable '%s' does not match its %%%c specifier", token.value, specifier);
       }
     }
     
     if(varCount >= varCapacity) {
-      varCapacity *= 2;
-      varIndex = realloc(varIndex, varCapacity * sizeof(int));
-      varIsLocal = realloc(varIsLocal, varCapacity * sizeof(int));
+      int newCapacity = varCapacity * 2;
+      int* newVarIndex = realloc(varIndex, (size_t) newCapacity * sizeof(int));
+      int* newVarIsLocal = realloc(varIsLocal, (size_t) newCapacity * sizeof(int));
+
+      if(newVarIndex == NULL || newVarIsLocal == NULL) {
+        free(specifiers);
+        free(newVarIndex ? newVarIndex : varIndex);
+        free(newVarIsLocal ? newVarIsLocal : varIsLocal);
+        ParserOutOfMemory();
+      }
+
+      varCapacity = newCapacity;
+      varIndex = newVarIndex;
+      varIsLocal = newVarIsLocal;
     }
     
     varIndex[varCount] = index;
@@ -2655,23 +2708,41 @@ Token ParseScanDestinationList(char* label, char* specifiers, int specifierCount
     int** outVarIndex, int** outVarIsLocal, int* outVarCount) {
   int varCapacity = 8;
   int varCount = 0;
-  int* varIndex = malloc(varCapacity * sizeof(int));
-  int* varIsLocal = malloc(varCapacity * sizeof(int));
+  int* varIndex = malloc((size_t) varCapacity * sizeof(int));
+  int* varIsLocal = malloc((size_t) varCapacity * sizeof(int));
+
+  if(varIndex == NULL || varIsLocal == NULL) {
+    free(varIndex);
+    free(varIsLocal);
+    ParserOutOfMemory();
+  }
   
   Token token = LexerNext();
   
   while(1) {
+    if(token.type == TOKEN_ERROR) {
+      free(varIndex);
+      free(varIsLocal);
+      CompileError(token.line, "%s", token.value);
+    }
+
     if(token.type != TOKEN_IDENTIFIER) {
+      free(varIndex);
+      free(varIsLocal);
       CompileError(token.line, "Expected a variable name");
     }
     
     int index = FindSymbol(token.value);
     
     if(index == -1) {
+      free(varIndex);
+      free(varIsLocal);
       CompileError(token.line, "Undefined symbol \"%s\"", token.value);
     }
     
     if(symbols[index].isArray) {
+      free(varIndex);
+      free(varIsLocal);
       CompileError(token.line, "Variable '%s' is an array; %s can only fill plain variables", token.value, label);
     }
     
@@ -2685,17 +2756,31 @@ Token ParseScanDestinationList(char* label, char* specifiers, int specifierCount
           ((specifier == 'd' || specifier == 'f') && (type == VAR_INT || type == VAR_FLOAT));
         
         if(!ok) {
+          free(varIndex);
+          free(varIsLocal);
           CompileError(token.line, "Variable '%s' does not match its %%%c specifier", token.value, specifier);
         }
       }
     } else if(symbols[index].type != VAR_STR) {
+      free(varIndex);
+      free(varIsLocal);
       CompileError(token.line, "Variable '%s' is not a string; %s always fills string variables", token.value, label);
     }
     
     if(varCount >= varCapacity) {
-      varCapacity *= 2;
-      varIndex = realloc(varIndex, varCapacity * sizeof(int));
-      varIsLocal = realloc(varIsLocal, varCapacity * sizeof(int));
+      int newCapacity = varCapacity * 2;
+      int* newVarIndex = realloc(varIndex, (size_t) newCapacity * sizeof(int));
+      int* newVarIsLocal = realloc(varIsLocal, (size_t) newCapacity * sizeof(int));
+
+      if(newVarIndex == NULL || newVarIsLocal == NULL) {
+        free(newVarIndex ? newVarIndex : varIndex);
+        free(newVarIsLocal ? newVarIsLocal : varIsLocal);
+        ParserOutOfMemory();
+      }
+
+      varCapacity = newCapacity;
+      varIndex = newVarIndex;
+      varIsLocal = newVarIsLocal;
     }
     
     varIndex[varCount] = index;
@@ -2726,6 +2811,10 @@ Token ParseScanDestinationList(char* label, char* specifiers, int specifierCount
 char* ExtractSpecifiers(char* fmtText, int* outCount) {
   char* specifiers = malloc(strlen(fmtText) + 1);
   int count = 0;
+
+  if(specifiers == NULL) {
+    ParserOutOfMemory();
+  }
   
   for(int i = 0; fmtText[i] != '\0'; i++) {
     if(fmtText[i] == '%' && fmtText[i + 1] == '%') {
@@ -5424,8 +5513,14 @@ Token ParsePrintStatement() {
 // the first one bound). Returns the token after the closing ')'.
 Token ParseParameterList(FunctionSymbol* func, Token afterParen) {
   int localCapacity = 8;
-  Token* names = malloc(localCapacity * sizeof(Token));
-  int* strSizes = malloc(localCapacity * sizeof(int));
+  Token* names = malloc((size_t) localCapacity * sizeof(Token));
+  int* strSizes = malloc((size_t) localCapacity * sizeof(int));
+
+  if(names == NULL || strSizes == NULL) {
+    free(names);
+    free(strSizes);
+    ParserOutOfMemory();
+  }
   
   if(afterParen.type == TOKEN_RPAREN) {
     free(names);
@@ -5491,20 +5586,46 @@ Token ParseParameterList(FunctionSymbol* func, Token afterParen) {
     }
     
     if(func->paramCount >= func->paramCapacity) {
-      func->paramCapacity = func->paramCapacity == 0 ? 8 : func->paramCapacity * 2;
-      
-      func->paramTypes = realloc(func->paramTypes, func->paramCapacity * sizeof(VarType));
-      func->paramVarIndex = realloc(func->paramVarIndex, func->paramCapacity * sizeof(int));
-      func->paramStrSize = realloc(func->paramStrSize, func->paramCapacity * sizeof(int));
-      func->paramIsArray = realloc(func->paramIsArray, func->paramCapacity * sizeof(int));
-      func->paramArraySize = realloc(func->paramArraySize, func->paramCapacity * sizeof(int));
+      int newCapacity = func->paramCapacity == 0 ? 8 : func->paramCapacity * 2;
+      VarType* newTypes = realloc(func->paramTypes, (size_t) newCapacity * sizeof(VarType));
+      int* newVarIndex = realloc(func->paramVarIndex, (size_t) newCapacity * sizeof(int));
+      int* newStrSize = realloc(func->paramStrSize, (size_t) newCapacity * sizeof(int));
+      int* newIsArray = realloc(func->paramIsArray, (size_t) newCapacity * sizeof(int));
+      int* newArraySize = realloc(func->paramArraySize, (size_t) newCapacity * sizeof(int));
+
+      if(newTypes == NULL || newVarIndex == NULL || newStrSize == NULL || newIsArray == NULL || newArraySize == NULL) {
+        free(names);
+        free(strSizes);
+        if(newTypes != NULL) func->paramTypes = newTypes;
+        if(newVarIndex != NULL) func->paramVarIndex = newVarIndex;
+        if(newStrSize != NULL) func->paramStrSize = newStrSize;
+        if(newIsArray != NULL) func->paramIsArray = newIsArray;
+        if(newArraySize != NULL) func->paramArraySize = newArraySize;
+        ParserOutOfMemory();
+      }
+
+      func->paramCapacity = newCapacity;
+      func->paramTypes = newTypes;
+      func->paramVarIndex = newVarIndex;
+      func->paramStrSize = newStrSize;
+      func->paramIsArray = newIsArray;
+      func->paramArraySize = newArraySize;
     }
     
     if(func->paramCount >= localCapacity) {
-      localCapacity *= 2;
-      
-      names = realloc(names, localCapacity * sizeof(Token));
-      strSizes = realloc(strSizes, localCapacity * sizeof(int));
+      int newCapacity = localCapacity * 2;
+      Token* newNames = realloc(names, (size_t) newCapacity * sizeof(Token));
+      int* newStrSizes = realloc(strSizes, (size_t) newCapacity * sizeof(int));
+
+      if(newNames == NULL || newStrSizes == NULL) {
+        free(newNames ? newNames : names);
+        free(newStrSizes ? newStrSizes : strSizes);
+        ParserOutOfMemory();
+      }
+
+      localCapacity = newCapacity;
+      names = newNames;
+      strSizes = newStrSizes;
     }
     
     // Optional "[size]" right after the name marks this as an array
@@ -5615,12 +5736,13 @@ int FunctionAlwaysReturns(int start, int end) {
   }
   
   int count = end - start + 1;
-  unsigned char* reached = calloc(count, 1);
-  int* work = malloc(count * sizeof(int));
+  unsigned char* reached = calloc((size_t) count, 1);
+  int* work = malloc((size_t) count * sizeof(int));
   
   if(reached == NULL || work == NULL) {
-    printf("Out of memory\n");
-    exit(1);
+    free(reached);
+    free(work);
+    ParserOutOfMemory();
   }
   
   int workTop = 0;
@@ -5703,8 +5825,15 @@ Token ParseFunctionDefinition(Token functionToken) {
   }
   
   if(functionSymbolCount >= functionSymbolCapacity) {
-    functionSymbolCapacity = functionSymbolCapacity == 0 ? 16 : functionSymbolCapacity * 2;
-    functionSymbols = realloc(functionSymbols, functionSymbolCapacity * sizeof(FunctionSymbol));
+    int newCapacity = functionSymbolCapacity == 0 ? 16 : functionSymbolCapacity * 2;
+    FunctionSymbol* newSymbols = realloc(functionSymbols, (size_t) newCapacity * sizeof(FunctionSymbol));
+
+    if(newSymbols == NULL) {
+      ParserOutOfMemory();
+    }
+
+    functionSymbolCapacity = newCapacity;
+    functionSymbols = newSymbols;
   }
   
   Token lparen = LexerNext();
@@ -5916,9 +6045,19 @@ Token ParseReturnStatement(Token returnToken) {
       int idx = EmitInstruction(pushValue);
       
       if(func->pendingBareReturnCount >= func->pendingBareReturnCapacity) {
-        func->pendingBareReturnCapacity = func->pendingBareReturnCapacity == 0 ? 8 : func->pendingBareReturnCapacity * 2;
-        func->pendingBareReturns = realloc(func->pendingBareReturns, func->pendingBareReturnCapacity * sizeof(int));
-        func->pendingBareReturnLines = realloc(func->pendingBareReturnLines, func->pendingBareReturnCapacity * sizeof(int));
+        int newCapacity = func->pendingBareReturnCapacity == 0 ? 8 : func->pendingBareReturnCapacity * 2;
+        int* newReturns = realloc(func->pendingBareReturns, (size_t) newCapacity * sizeof(int));
+        int* newLines = realloc(func->pendingBareReturnLines, (size_t) newCapacity * sizeof(int));
+
+        if(newReturns == NULL || newLines == NULL) {
+          if(newReturns != NULL) func->pendingBareReturns = newReturns;
+          if(newLines != NULL) func->pendingBareReturnLines = newLines;
+          ParserOutOfMemory();
+        }
+
+        func->pendingBareReturnCapacity = newCapacity;
+        func->pendingBareReturns = newReturns;
+        func->pendingBareReturnLines = newLines;
       }
       
       func->pendingBareReturns[func->pendingBareReturnCount] = idx;
@@ -6790,7 +6929,10 @@ Token ParseStatement(Token token) {
 // Convert source into bytecode
 void Compile() {
   bytecodeCap = INITIAL_BYTECODE_CAP;
-  bytecode = malloc(bytecodeCap * sizeof(Instruction));
+  bytecode = malloc((size_t) bytecodeCap * sizeof(Instruction));
+  if(bytecode == NULL) {
+    ParserOutOfMemory();
+  }
   
   Token token = LexerNext();
   
