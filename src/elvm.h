@@ -376,9 +376,8 @@ typedef struct {
   // Array parameter binding mode, used by OP_DECLARE_INT/FLOAT/BOOL/STR when
   // isArray is set and this declare is bound directly from a call's argument
   // (i.e. it's a parameter, not a plain local array declaration). 0 = not a
-  // parameter bind; 1 = pop 'arraySize' values in order (list/variable-copy
-  // form, caller already pushed one per element); 2 = pop exactly one value
-  // and replicate it across every element (broadcast form).
+  // parameter bind; 1 = pop 'arraySize' (value, NONE flag) pairs in order,
+  // staged by the caller one per element (list/variable-copy/broadcast form).
   int arrayBindMode;
   
   // Element index within the source array, used by OP_PUSH_ARR_ELEMENT_TO_STAGE

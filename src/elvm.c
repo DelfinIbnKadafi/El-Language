@@ -1535,8 +1535,8 @@ void VMRun(Instruction* code, int count, char* filename) {
             // ParseFunctionCallArgs). Pop them back out in reverse so
             // element 0 ends up with the first value that was pushed.
             for(int i = size - 1; i >= 0; i--) {
+              v->isNone[i] = Pop() != 0;
               v->numbers[i] = Pop();
-              v->isNone[i] = lastPushedIsNone;
             }
           } else {
             // Every element starts as NONE; a broadcast/list initializer, if
@@ -1584,11 +1584,13 @@ void VMRun(Instruction* code, int count, char* filename) {
             // identical pushes on the caller's side). Pop them back out in
             // reverse so element 0 ends up with the first one pushed.
             for(int i = size - 1; i >= 0; i--) {
+              int isNone = Pop() != 0;
+              
               stringValueStackTop--;
               
               strncpy(v->strings[i], stringValueStack[stringValueStackTop], strSize);
               v->strings[i][strSize] = '\0';
-              v->isNone[i] = stringValueStackIsNone[stringValueStackTop];
+              v->isNone[i] = isNone;
             }
           } else {
             // Every element starts as NONE; a broadcast/list initializer, if
@@ -1755,6 +1757,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         double a = Pop();
         
         Push(a + b);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_SUB: {
@@ -1762,6 +1765,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         double a = Pop();
         
         Push(a - b);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_MUL: {
@@ -1769,6 +1773,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         double a = Pop();
         
         Push(a * b);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_DIV: {
@@ -1781,6 +1786,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         }
         
         Push(a / b);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_IDIV: {
@@ -1796,6 +1802,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         // quotient toward zero avoids both 32-bit long overflow and the
         // INT_MIN / -1 hardware trap.
         Push(trunc(a / b));
+        lastPushedIsNone = 0;
         break;
       }
       case OP_CMP_GT: {
@@ -1803,6 +1810,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         double a = Pop();
         
         Push(a > b ? 1 : 0);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_CMP_LT: {
@@ -1810,6 +1818,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         double a = Pop();
         
         Push(a < b ? 1 : 0);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_CMP_EQ: {
@@ -1817,6 +1826,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         double a = Pop();
         
         Push(a == b ? 1 : 0);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_CMP_GE: {
@@ -1824,6 +1834,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         double a = Pop();
         
         Push(a >= b ? 1 : 0);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_CMP_LE: {
@@ -1831,6 +1842,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         double a = Pop();
         
         Push(a <= b ? 1 : 0);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_CMP_NE: {
@@ -1838,6 +1850,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         double a = Pop();
         
         Push(a != b ? 1 : 0);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_AND: {
@@ -1845,6 +1858,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         double a = Pop();
         
         Push((a != 0 && b != 0) ? 1 : 0);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_OR: {
@@ -1852,12 +1866,14 @@ void VMRun(Instruction* code, int count, char* filename) {
         double a = Pop();
         
         Push((a != 0 || b != 0) ? 1 : 0);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_NOT: {
         double a = Pop();
         
         Push(a == 0 ? 1 : 0);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_JUMP:
@@ -1886,7 +1902,10 @@ void VMRun(Instruction* code, int count, char* filename) {
         break;
       }
       case OP_PUSH_LAST_NONE_FLAG: {
-        int result = lastPushedIsNone;
+        // valueType == VAR_STR reads the NONE flag of the top string-value
+        // stack slot, used when staging string array arguments.
+        int result = instruction.valueType == VAR_STR ?
+          stringValueStackIsNone[stringValueStackTop - 1] : lastPushedIsNone;
         
         if(instruction.numberValue != 0) {
           result = !result;
@@ -1907,6 +1926,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         int isNone = v->isNone[idx];
         
         Push((instruction.opcode == OP_STR_IS_NONE ? isNone : !isNone) ? 1 : 0);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_CMP_STR_EQ:
@@ -1925,6 +1945,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         int equal = strcmp(lhs, rhs) == 0;
         
         Push((instruction.opcode == OP_CMP_STR_EQ ? equal : !equal) ? 1 : 0);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_STR_VALUE_IS_NONE:
@@ -1936,9 +1957,14 @@ void VMRun(Instruction* code, int count, char* filename) {
         int isNone = stringValueStackIsNone[stringValueStackTop];
         
         Push((instruction.opcode == OP_STR_VALUE_IS_NONE ? isNone : !isNone) ? 1 : 0);
+        lastPushedIsNone = 0;
         break;
       }
       case OP_CALL:
+        // Whatever the callee's final value-producing instruction sets is the
+        // NONE status of its return value; don't let a flag from before the
+        // call leak through.
+        lastPushedIsNone = 0;
         PushCallFrame(ip, instruction.line);
         ip = instruction.jumpTarget;
         break;

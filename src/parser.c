@@ -832,6 +832,16 @@ Token ParseArrayArgument(FunctionSymbol* func, int argIndex, Token nameToken, To
         push.line = nameToken.line;
         
         EmitInstruction(push);
+        
+        // Stage this element's NONE status alongside its value, so passing an
+        // array preserves NONE per element instead of just on the last one.
+        Instruction flag = {0};
+        
+        flag.opcode = OP_PUSH_LAST_NONE_FLAG;
+        flag.valueType = (paramType == VAR_STR) ? VAR_STR : VAR_INT;
+        flag.line = nameToken.line;
+        
+        EmitInstruction(flag);
       }
       
       return LexerNext();
@@ -868,6 +878,17 @@ Token ParseArrayArgument(FunctionSymbol* func, int argIndex, Token nameToken, To
       EmitInstruction(dup);
     }
     
+    // OP_DUP_STRING_VALUE preserves the NONE flag, so all copies share it.
+    for(int i = 0; i < paramSize; i++) {
+      Instruction flag = {0};
+      
+      flag.opcode = OP_PUSH_LAST_NONE_FLAG;
+      flag.valueType = VAR_STR;
+      flag.line = nameToken.line;
+      
+      EmitInstruction(flag);
+    }
+    
     return value.next;
   }
   
@@ -881,6 +902,15 @@ Token ParseArrayArgument(FunctionSymbol* func, int argIndex, Token nameToken, To
       dup.line = nameToken.line;
       
       EmitInstruction(dup);
+    }
+    
+    for(int i = 0; i < paramSize; i++) {
+      Instruction flag = {0};
+      
+      flag.opcode = OP_PUSH_LAST_NONE_FLAG;
+      flag.line = nameToken.line;
+      
+      EmitInstruction(flag);
     }
     
     return value.next;
@@ -905,6 +935,16 @@ Token ParseArrayArgument(FunctionSymbol* func, int argIndex, Token nameToken, To
     dup.line = nameToken.line;
     
     EmitInstruction(dup);
+  }
+  
+  // OP_DUP preserves lastPushedIsNone, so all copies share the flag.
+  for(int i = 0; i < paramSize; i++) {
+    Instruction flag = {0};
+    
+    flag.opcode = OP_PUSH_LAST_NONE_FLAG;
+    flag.line = nameToken.line;
+    
+    EmitInstruction(flag);
   }
   
   return value.next;
@@ -5146,6 +5186,7 @@ Token ParsePrintStatement() {
       } else {
         printInstruction.opcode = OP_PRINT_VALUE;
         printInstruction.valueType = call.returnType;
+        printInstruction.propagateNone = 1;
       }
       
       printInstruction.line = value.line;
@@ -5293,8 +5334,10 @@ Token ParsePrintStatement() {
     return LexerNext();
   }
   
-  // Number, float literal, or parenthesized expression
+  // Number, float literal, conversion call, or parenthesized expression
+  int valueStart = bytecodeCount;
   ExprResult result = ParseNumericExpression(value);
+  int valueEnd = bytecodeCount;
   
   if(result.next.type != TOKEN_SEMICOLON) {
     CompileError(result.next.line, "Expected ;");
@@ -5304,6 +5347,11 @@ Token ParsePrintStatement() {
   
   instruction.opcode = OP_PRINT_VALUE;
   instruction.valueType = result.type;
+  instruction.propagateNone = valueEnd > valueStart &&
+    (bytecode[valueEnd - 1].opcode == OP_PUSH_VAR || bytecode[valueEnd - 1].opcode == OP_PUSH_ARR ||
+     bytecode[valueEnd - 1].opcode == OP_CALL || bytecode[valueEnd - 1].opcode == OP_CALL_BUILTIN ||
+     bytecode[valueEnd - 1].opcode == OP_CALL_NATIVE ||
+     bytecode[valueEnd - 1].opcode == OP_DICT_GET_NUM);
   
   EmitInstruction(instruction);
   
