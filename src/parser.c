@@ -43,6 +43,11 @@ void CompileError(int line, char* format, ...) {
   exit(1);
 }
 
+static void ParserOutOfMemory(void) {
+  printf("Out of memory\n");
+  exit(1);
+}
+
 static int ParseIntLiteral(Token token) {
   errno = 0;
   
@@ -121,8 +126,15 @@ void PushScope(int line) {
   (void)line; // no longer used to report a cap, kept for call-site compatibility
   
   if(scopeDepth >= scopeCapacity) {
-    scopeCapacity = scopeCapacity == 0 ? 16 : scopeCapacity * 2;
-    scopeStack = realloc(scopeStack, scopeCapacity * sizeof(int));
+    int newCapacity = scopeCapacity == 0 ? 16 : scopeCapacity * 2;
+    int* newStack = realloc(scopeStack, (size_t) newCapacity * sizeof(int));
+
+    if(newStack == NULL) {
+      ParserOutOfMemory();
+    }
+
+    scopeCapacity = newCapacity;
+    scopeStack = newStack;
   }
   
   scopeStack[scopeDepth++] = symbolCount;
@@ -315,8 +327,15 @@ int DeclareSymbol(char* name, VarType type, int isArray, int arraySize, int strS
   }
   
   if(symbolCount >= symbolCapacity) {
-    symbolCapacity = symbolCapacity == 0 ? 64 : symbolCapacity * 2;
-    symbols = realloc(symbols, symbolCapacity * sizeof(Symbol));
+    int newCapacity = symbolCapacity == 0 ? 64 : symbolCapacity * 2;
+    Symbol* newSymbols = realloc(symbols, (size_t) newCapacity * sizeof(Symbol));
+
+    if(newSymbols == NULL) {
+      ParserOutOfMemory();
+    }
+
+    symbolCapacity = newCapacity;
+    symbols = newSymbols;
   }
   
   strncpy(symbols[symbolCount].name, name, TOKEN_MAX_LEN - 1);
@@ -340,9 +359,15 @@ int DeclareSymbol(char* name, VarType type, int isArray, int arraySize, int strS
 // Add one instruction, growing storage if needed. Returns the index it was stored at.
 int EmitInstruction(Instruction instruction) {
   if(bytecodeCount >= bytecodeCap) {
-    bytecodeCap *= 2;
-    
-    bytecode = realloc(bytecode, bytecodeCap * sizeof(Instruction));
+    int newCapacity = bytecodeCap == 0 ? INITIAL_BYTECODE_CAP : bytecodeCap * 2;
+    Instruction* newBytecode = realloc(bytecode, (size_t) newCapacity * sizeof(Instruction));
+
+    if(newBytecode == NULL) {
+      ParserOutOfMemory();
+    }
+
+    bytecodeCap = newCapacity;
+    bytecode = newBytecode;
   }
   
   bytecode[bytecodeCount] = instruction;
