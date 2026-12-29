@@ -399,6 +399,10 @@ Token LexerReadToken() {
     int isFloat = 0;
     char* buffer = malloc(capacity);
     
+    if(buffer == NULL) {
+      LexerOutOfMemory();
+    }
+    
     while(source[position] >= '0' && source[position] <= '9') {
       AppendChar(&buffer, &capacity, &index, source[position]);
       
@@ -434,6 +438,10 @@ Token LexerReadToken() {
     int capacity = 32;
     int index = 0;
     char* buffer = malloc(capacity);
+    
+    if(buffer == NULL) {
+      LexerOutOfMemory();
+    }
     
     while(source[position] != '"' &&
           source[position] != '\0') {
@@ -641,7 +649,23 @@ Token LexerReadToken() {
     int index = 0;
     char* buffer = malloc(capacity);
     
+    if(buffer == NULL) {
+      LexerOutOfMemory();
+    }
+    
     while(IsWordChar(source[position])) {
+      if(index >= TOKEN_MAX_LEN - 1) {
+        free(buffer);
+        token.value = DupString("Identifier too long");
+        token.type = TOKEN_ERROR;
+        
+        while(IsWordChar(source[position])) {
+          position++;
+        }
+        
+        return token;
+      }
+      
       AppendChar(&buffer, &capacity, &index, source[position]);
       
       position++;
