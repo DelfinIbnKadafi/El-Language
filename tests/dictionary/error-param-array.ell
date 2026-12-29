@@ -1,2 +1,0 @@
-function f(var dict x[3]) =
-  return 1;

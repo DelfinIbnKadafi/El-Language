@@ -6,7 +6,7 @@
 #include "source.h"
 #include "string.h"
 
-#define ELVM_VERSION "0.8.3b"
+#define ELVM_VERSION "0.8.5"
 
 // Load source file
 char* LoadFile(char* filename) {

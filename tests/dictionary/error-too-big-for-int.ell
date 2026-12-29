@@ -1,2 +1,0 @@
-var dict d = {"w": 3000000000.0};
-var int x = d["w"];

@@ -1,3 +1,0 @@
-var dict d = {"a": 1, "b": "text", "c": 2.5};
-if(d["a"] == d["b"]) =
-  print 1;
