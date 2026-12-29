@@ -43,6 +43,32 @@ void CompileError(int line, char* format, ...) {
   exit(1);
 }
 
+static int ParseIntLiteral(Token token) {
+  errno = 0;
+  
+  char* end = NULL;
+  long value = strtol(token.value, &end, 10);
+  
+  if(errno == ERANGE || end == token.value || *end != '\0' || value < INT_MIN || value > INT_MAX) {
+    CompileError(token.line, "Integer literal out of range");
+  }
+  
+  return (int) value;
+}
+
+static double ParseFloatLiteral(Token token) {
+  errno = 0;
+  
+  char* end = NULL;
+  double value = strtod(token.value, &end);
+  
+  if(errno == ERANGE || end == token.value || *end != '\0') {
+    CompileError(token.line, "Float literal out of range");
+  }
+  
+  return value;
+}
+
 // Single declared variable name and type
 typedef struct {
   char name[TOKEN_MAX_LEN];
@@ -1305,7 +1331,7 @@ ExprResult ParseNumericFactor(Token token) {
     Instruction instruction = {0};
     
     instruction.opcode = OP_PUSH_NUMBER;
-    instruction.numberValue = atoi(token.value);
+    instruction.numberValue = ParseIntLiteral(token);
     
     EmitInstruction(instruction);
     
@@ -1320,7 +1346,7 @@ ExprResult ParseNumericFactor(Token token) {
     Instruction instruction = {0};
     
     instruction.opcode = OP_PUSH_NUMBER;
-    instruction.numberValue = atof(token.value);
+    instruction.numberValue = ParseFloatLiteral(token);
     
     EmitInstruction(instruction);
     
@@ -1766,7 +1792,7 @@ CondResult ParseConditionOperand(Token token) {
     Instruction instruction = {0};
     
     instruction.opcode = OP_PUSH_NUMBER;
-    instruction.numberValue = atoi(token.value);
+    instruction.numberValue = ParseIntLiteral(token);
     
     EmitInstruction(instruction);
     
@@ -4174,6 +4200,10 @@ Token ParseVarDeclaration() {
   
   Token name = afterType;
   
+  if(name.type == TOKEN_ERROR) {
+    CompileError(name.line, "%s", name.value);
+  }
+  
   if(name.type != TOKEN_IDENTIFIER) {
     CompileError(name.line, "Expected variable name");
   }
@@ -5020,7 +5050,7 @@ Token ParsePrintStatement() {
     Instruction pushInstruction = {0};
     
     pushInstruction.opcode = OP_PUSH_NUMBER;
-    pushInstruction.numberValue = atoi(value.value);
+    pushInstruction.numberValue = ParseIntLiteral(value);
     
     EmitInstruction(pushInstruction);
     
@@ -5423,6 +5453,10 @@ Token ParseParameterList(FunctionSymbol* func, Token afterParen) {
     
     Token name = afterType;
     
+    if(name.type == TOKEN_ERROR) {
+      CompileError(name.line, "%s", name.value);
+    }
+    
     if(name.type != TOKEN_IDENTIFIER) {
       CompileError(name.line, "Expected parameter name");
     }
@@ -5626,6 +5660,10 @@ int FunctionAlwaysReturns(int start, int end) {
 // ParseReturnStatement); no annotation is written or read here.
 Token ParseFunctionDefinition(Token functionToken) {
   Token name = LexerNext();
+  
+  if(name.type == TOKEN_ERROR) {
+    CompileError(name.line, "%s", name.value);
+  }
   
   if(name.type != TOKEN_IDENTIFIER) {
     CompileError(name.line, "Expected function name");
