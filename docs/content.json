@@ -155,6 +155,10 @@
     "Exit Statement": {
       "file_md": "content/control-flow/exit.md",
       "desc": "Stopping program execution early with exit."
+    },
+    "Sleep Function": {
+      "file_md": "content/control-flow/sleep.md",
+      "desc": "Pausing program execution for a number of milliseconds with sleep."
     }
   },
   "Functions": {
