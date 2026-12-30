@@ -6,6 +6,9 @@
 #include <time.h>
 #include <ctype.h>
 #include <limits.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include "elvm.h"
 #include "source.h"
 #include "plugin.h"
