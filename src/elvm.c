@@ -1,3 +1,7 @@
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 199309L
+#endif
+
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -6,6 +10,9 @@
 #include <time.h>
 #include <ctype.h>
 #include <limits.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include "elvm.h"
 #include "source.h"
 #include "plugin.h"
@@ -441,6 +448,29 @@ void RunBuiltin(int builtinId, FormatArgList* args, int line) {
       double result = floor(minVal + ((double) rand() / ((double) RAND_MAX + 1)) * span);
       
       Push(result);
+      lastPushedIsNone = 0;
+      break;
+    }
+    case BUILTIN_SLEEP: {
+      double ms = args->args[0].isNone ? 0 : args->args[0].numberValue;
+      
+      if(ms < 0) {
+        ms = 0;
+      }
+      
+#ifdef _WIN32
+      Sleep((DWORD) ms);
+#else
+      {
+        struct timespec ts;
+        
+        ts.tv_sec = (time_t) (ms / 1000);
+        ts.tv_nsec = (long) (((long) ms % 1000) * 1000000);
+        nanosleep(&ts, NULL);
+      }
+#endif
+      
+      Push(0);
       lastPushedIsNone = 0;
       break;
     }
