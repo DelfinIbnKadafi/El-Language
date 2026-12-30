@@ -276,6 +276,7 @@ BuiltinDef builtinTable[] = {
   {"lower",  1, {ARG_STR, ARG_STR},         RET_STR,   BUILTIN_LOWER},
   {"trim",   1, {ARG_STR, ARG_STR},         RET_STR,   BUILTIN_TRIM},
   {"random", 2, {ARG_INT_STRICT, ARG_INT_STRICT}, RET_INT, BUILTIN_RANDOM},
+  {"sleep",  1, {ARG_INT_STRICT, ARG_INT_STRICT}, RET_INT,   BUILTIN_SLEEP},
   {"has_key",    2, {ARG_DICT, ARG_STR},        RET_BOOL,  BUILTIN_HAS_KEY},
   {"remove_key", 2, {ARG_DICT, ARG_STR},        RET_BOOL,  BUILTIN_REMOVE_KEY},
   {"key_at",     2, {ARG_DICT, ARG_INT_STRICT}, RET_STR,   BUILTIN_KEY_AT}
