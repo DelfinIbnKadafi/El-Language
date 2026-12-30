@@ -142,7 +142,7 @@ Token LexerReadToken() {
   
   // Skip whitespace and comments
   while(1) {
-    if(source[position] == ' ' || source[position] == '\t') {
+    if(source[position] == ' ' || source[position] == '\t' || source[position] == '\r') {
       position++;
       continue;
     }
