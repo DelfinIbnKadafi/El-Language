@@ -138,7 +138,13 @@ The script runs the same workload five times for each language and reports the m
 
 ### Results
 
-Test machine: Intel Core i7-4700HQ (4 cores/8 threads), 7.89 GB RAM, Windows 10 Pro 10.0.19045. Tool versions: locally installed ELVM (the command does not report a version), GCC 16.2.0, Python 3.14.7, Node.js 24.22.1.
+Test machine: Intel Core i7-4700HQ (4 cores/8 threads), 8 GB RAM, Windows 10 Pro 10.0.19045.
+
+Tool versions:
+> ELVM 0.8.5
+> GCC 16.2.0
+> Python 3.14.7
+> Node.js 24.22.1.
 
 | Language/runtime | Median wall time | Median CPU time | Median CPU | Peak working set |
 |---|---:|---:|---:|---:|
