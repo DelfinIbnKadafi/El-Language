@@ -447,6 +447,29 @@ void RunBuiltin(int builtinId, FormatArgList* args, int line) {
       lastPushedIsNone = 0;
       break;
     }
+    case BUILTIN_SLEEP: {
+      double ms = args->args[0].isNone ? 0 : args->args[0].numberValue;
+      
+      if(ms < 0) {
+        ms = 0;
+      }
+      
+#ifdef _WIN32
+      Sleep((DWORD) ms);
+#else
+      {
+        struct timespec ts;
+        
+        ts.tv_sec = (time_t) (ms / 1000);
+        ts.tv_nsec = (long) (((long) ms % 1000) * 1000000);
+        nanosleep(&ts, NULL);
+      }
+#endif
+      
+      Push(0);
+      lastPushedIsNone = 0;
+      break;
+    }
   }
 }
 
