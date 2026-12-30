@@ -126,6 +126,29 @@ else =
 
 Open https://el-lang.my.id/ for complete documentation of El Language.
 
+## Performance benchmark
+
+Comparison benchmarks are available in the `tests/` folder. Run this from the repository root in PowerShell:
+
+```powershell
+.\tests\benchmark.ps1
+```
+
+The script runs the same workload five times for each language and reports the median. The C program is compiled with GCC `-O2` before measurement. Wall time is measured from process start to finish (including interpreter/runtime startup, excluding C compilation); CPU time is the process CPU time, and CPU percentage is relative to one logical CPU (it can exceed 100% if the runtime uses multiple threads); memory is peak working set. All programs must produce matching output for the benchmark to be considered valid.
+
+### Results
+
+Test machine: Intel Core i7-4700HQ (4 cores/8 threads), 7.89 GB RAM, Windows 10 Pro 10.0.19045. Tool versions: locally installed ELVM (the command does not report a version), GCC 16.2.0, Python 3.14.7, Node.js 24.22.1.
+
+| Language/runtime | Median wall time | Median CPU time | Median CPU | Peak working set |
+|---|---:|---:|---:|---:|
+| El (ELVM) | 1.024 s | 0.922 s | 90.9% | 3.05 MiB |
+| C (GCC `-O2`) | 0.061 s | 0.016 s | 20.7% | 1.98 MiB |
+| Python | 0.346 s | 0.063 s | 19.4% | 6.87 MiB |
+| JavaScript (Node.js) | 0.123 s | 0.094 s | 74.8% | 35.77 MiB |
+
+Each program performs one million iterations with the same addition and conditional operations; all produce `999982`. In this test, C had the shortest wall time, followed by JavaScript, Python, and El/ELVM. These results apply only to this workload and machine; they are not a general ranking of programming languages. Wall time includes startup, so launch overhead has a noticeable effect, especially on the short C run. Windows CPU-time accounting also has limited resolution for processes this short. Results may vary with temperature, background load, power mode, and runtime versions; run the script on your own machine to measure again.
+
 ## Installations
 
 ### Windows

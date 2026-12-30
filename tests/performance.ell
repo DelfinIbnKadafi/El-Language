@@ -1,0 +1,6 @@
+var int x = 0;
+for(var int i = 0; i < 1000000; i++) =
+  x += 7;
+  if(x >= 1000003) =
+    x -= 1000003;
+print x;
