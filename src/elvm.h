@@ -242,6 +242,7 @@ typedef enum {
   BUILTIN_LOWER,
   BUILTIN_TRIM,
   BUILTIN_RANDOM,
+  BUILTIN_SLEEP,
   
   // Dictionary built-ins: len(dict) is BUILTIN_DICT_LEN
   BUILTIN_DICT_LEN,
