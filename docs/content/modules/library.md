@@ -2,6 +2,10 @@
 
 `library` loads a ready-made library by its name. A library is a folder of `.ell` files that is installed next to the `elvm` executable, so any program can use it without knowing where it is stored.
 
+## Website
+
+[El Library](https://library.el-lang.my.id/)
+
 ## Syntax
 
 ```el
@@ -40,6 +44,8 @@ El Language has library manager call with ellib. Usually, ellib is including in 
 ### Install Library
 
 Install from official repository https://github.com/DelfinIbnKadafi/El-Library
+
+Check all library list (Offical) in https://library.el-lang.my.id/
 
 ```bash
 ellib install <lib_name>
