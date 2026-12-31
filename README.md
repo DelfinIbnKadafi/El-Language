@@ -128,10 +128,10 @@ Open https://el-lang.my.id/ for complete documentation of El Language.
 
 ## Performance benchmark
 
-Comparison benchmarks are available in the `tests/` folder. Run this from the repository root in PowerShell:
+Comparison benchmarks are available in `tests/performance/`. Run this from the repository root in PowerShell:
 
 ```powershell
-.\tests\benchmark.ps1
+.\tests\performance\benchmark.ps1
 ```
 
 The script runs the same workload five times for each language and reports the median. The C program is compiled with GCC `-O2` before measurement. Wall time is measured from process start to finish (including interpreter/runtime startup, excluding C compilation); CPU time is the process CPU time, and CPU percentage is relative to one logical CPU (it can exceed 100% if the runtime uses multiple threads); memory is peak working set. All programs must produce matching output for the benchmark to be considered valid.

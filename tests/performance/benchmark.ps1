@@ -81,10 +81,10 @@ try {
     }
 
     $benchmarks = @(
-        @{ Name = 'El (ELVM)'; File = $elvm; Args = 'tests\performance.ell' }
+        @{ Name = 'El (ELVM)'; File = $elvm; Args = 'performance\performance.ell' }
         @{ Name = 'C (gcc -O2)'; File = $nativeProgram; Args = '' }
-        @{ Name = 'Python'; File = $python; Args = 'tests\performance.py' }
-        @{ Name = 'JavaScript (Node.js)'; File = $node; Args = 'tests\performance.js' }
+        @{ Name = 'Python'; File = $python; Args = 'performance\performance.py' }
+        @{ Name = 'JavaScript (Node.js)'; File = $node; Args = 'performance\performance.js' }
     )
 
     $referenceOutput = $null
