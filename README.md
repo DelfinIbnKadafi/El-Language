@@ -260,7 +260,7 @@ Each program performs one million iterations with the same addition and conditio
 
 The documentation describes the current implementation, not a promise that every feature common in other languages is available. Notable limitations include:
 
-- El does not currently provide modulo, exponentiation, or bitwise operators.
+- El does not define modulo (`%`), exponentiation (`**`), or bitwise operators. Exponentiation is available through the built-in `pow(base, exponent)` function.
 - Strings do not support concatenation with the `+` operator.
 - Whole dictionaries cannot be compared, and dictionary entries cannot hold arrays as values.
 - Arrays of dictionaries cannot currently be passed as function parameters or returned from functions.
