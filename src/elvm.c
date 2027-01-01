@@ -325,7 +325,7 @@ void RunBuiltin(int builtinId, FormatArgList* args, int line) {
       FormatArg a = args->args[0];
       
       Push(a.isNone ? 0 : fabs(a.numberValue));
-      lastPushedIsNone = a.isNone;
+      lastPushedIsNone = 0;
       break;
     }
     case BUILTIN_MIN:
@@ -1950,6 +1950,18 @@ void VMRun(Instruction* code, int count, char* filename) {
         int wasNone = lastPushedIsNone;
         
         Push(top);
+        lastPushedIsNone = wasNone;
+        break;
+      }
+      case OP_DUP_ARRAY_ARG_VALUE: {
+        // Array-argument values are staged as [value, NONE flag] pairs.
+        // Duplicate the value beneath the most recently pushed flag so a
+        // broadcast expression is evaluated once but each element retains
+        // its own adjacent flag for the callee's reverse-order pop.
+        double value = stack[stackTop - 2];
+        int wasNone = lastPushedIsNone;
+        
+        Push(value);
         lastPushedIsNone = wasNone;
         break;
       }

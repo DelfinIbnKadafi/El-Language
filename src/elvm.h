@@ -70,6 +70,8 @@ typedef enum {
   OP_PRINT_STRING_VALUE,
   OP_INPUT_STR,
   OP_DUP,
+  // Duplicate the numeric array-argument value beneath its staged NONE flag.
+  OP_DUP_ARRAY_ARG_VALUE,
   OP_DUP_STRING_VALUE,
   OP_PUSH_ARR_ELEMENT_TO_STAGE,
   OP_PUSH_STR_ARR_ELEMENT_TO_STAGE,
