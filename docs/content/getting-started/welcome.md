@@ -1,140 +1,141 @@
 # El Language (Ellang)
 
-**El Language**, or **Ellang**, is a custom programming language with clean, easy-to-read syntax, running on its own virtual machine called **ELVM (El Virtual Machine)**. Built from scratch in C, no external dependencies.
+**El Language**, or **Ellang**, is a high-level programming language implemented in C. El source code is compiled into bytecode and executed by its own virtual machine, **ELVM (El Virtual Machine)**.
 
-```el
+The language focuses on readable syntax, explicit types, predictable scope rules, structured data, and an extension model for native plugins.
+
+![El Language logo](assets/logo.png)
+
+## Key characteristics
+
+- **Standalone bytecode runtime:** El programs run on ELVM rather than requiring a browser or JavaScript runtime.
+- **Readable blocks:** `if`, `for`, `while`, and `function` blocks use indentation and `=` to open a block.
+- **Checked declarations and calls:** Variables and function parameters have explicit types. The compiler checks many type errors before execution.
+- **Predictable scope:** El does not allow variable shadowing, so a visible name cannot be redeclared in a nested scope.
+- **Independent call frames:** Each function call has its own local-variable storage, enabling recursion without overwriting a previous call's local variables.
+- **Built-in data structures:** Arrays and the `dict` type support structured data. Dictionaries use string keys, can be nested, and preserve key insertion order.
+- **Native extensibility:** Libraries can load native plugins that register additional functions through the El Plugin API.
+- **Source-aware diagnostics:** Compile-time and runtime errors identify the source file and line where the problem occurred.
+
+## Supported data types
+
+| Type | Description |
+|---|---|
+| `int` | Whole numbers. |
+| `float` | Decimal numbers. |
+| `bool` | `true` or `false`. |
+| `str` | Text with a maximum length; the default maximum is 255 characters. |
+| `dict` | A collection of string-keyed values. Values can be numbers, text, booleans, `NONE`, or nested dictionaries. |
+
+`NONE` is the uninitialized value for `int`, `float`, `bool`, and `str` variables, and can also be stored in dictionary entries. A `dict` declaration creates an empty dictionary.
+
+## A first program
+
+~~~el
 function factorial(var int n) =
   if(n <= 1) =
     return 1;
   return n * factorial(n - 1);
 
-var str[16] name = input "What's your name? ";
+var str[32] name = input "What is your name? ";
 
-print "Hello,";
-print name;
-print factorial(5);
-```
+print format("Hello, %s!", name);
+print format("factorial(5) = %d", factorial(5));
+~~~
 
-![Logo El](assets/logo.png)
+Save the code as `hello.ell` and run it with:
 
-## What is El Language?
+~~~sh
+elvm hello.ell
+~~~
 
-Ellang is a high-level language designed to feel familiar to anyone coming from C, JavaScript, or Python, while keeping its own rules simple and consistent:
+## Language features
 
-- **Indentation-based blocks**, similar to Python, but using `=` to open a block instead of `:`.
-- **Statically-ish typed** — types are checked at compile time, with automatic widening (`int` to `float`) and a universal `NONE` value for "no value yet", across every type.
-- **No shadowing** — a local variable can never reuse a name still visible from an outer scope, removing a whole class of naming bugs.
-- **Real recursion** — every function call, including a function calling itself, gets its own independent copy of its local variables through an actual call stack.
-- **Clear errors** — every compile or runtime failure is reported as `file.ell (line) : message`, never a silent crash.
+### Variables and arrays
 
-## Architecture
-
-Ellang source code goes through three stages before it runs:
-
-```
-source.ell → [Lexer] → tokens → [Parser] → bytecode → [ELVM] → result
-```
-
-| Component | Files | Role |
-|---|---|---|
-| **Lexer** | `lexer.c` / `lexer.h` | Turns source code into tokens (keywords, identifiers, literals, operators, etc). |
-| **Parser** | `parser.c` / `parser.h` | Parses syntax, checks types, resolves scope/variables, and compiles everything into bytecode. |
-| **ELVM** | `elvm.c` / `elvm.h` | A stack-based virtual machine that executes the bytecode — variable storage, the call stack (for recursion), and every runtime operation. |
-| **Entry point** | `main.c` | Wires the three together: reads the file, then runs lexer → parser → VM. |
-
-A couple of the more important design choices behind it:
-
-- **Compile-time scope tracking** — every block (`if`/`for`/`while`/`function`) gets its own scope through a cheap push/pop mechanism, with no runtime allocation needed just to track name visibility.
-- **Real call frames for recursion** — a function's local variables live on a separate stack from globals, so recursive calls (`factorial`, `fibonacci`, etc.) never clobber each other.
-- **Dynamically sized arrays and strings** — allocated with `malloc` as needed, with no upper limit beyond available memory.
-
-## Example Code
-
-### Hello World
-
-```el
-print "Hello, World!";
-```
-
-### Variables & Types
-
-```el
+~~~el
 var int age = 21;
+var float price = 19.99;
+var bool enabled = true;
 var str[32] name = "Delfin";
-var bool isOnline = true;
 
-print age;
-print name;
-print isOnline;
-```
+var int scores[3] = {90, 85, 100};
+print scores[0];
+~~~
 
-### Conditionals & Loops
+Array indexes start at zero. Arrays can be initialized with a list of values or with one value that is broadcast to every element.
 
-```el
+### Dictionaries
+
+~~~el
+var dict user = {
+  "name": "Delfin",
+  "active": true,
+  "address": {"city": "Jakarta"}
+};
+
+user["score"] = 9.5;
+
+if(has_key(user, "name")) =
+  print user["name"];
+
+print user["address"]["city"];
+print len(user);
+~~~
+
+Dictionaries support nested values, copying, arrays of dictionaries, and function parameters/returns. Dictionary parameters and return values are passed by value. See [dict](content/dictionaries/dictionary.md) for the complete reference and current limitations.
+
+### Functions and control flow
+
+~~~el
+function is_adult(var int age) =
+  return age >= 18;
+
 for(var int i = 0; i < 5; i++) =
-  if(i < 3) =
-    print "small";
-  else =
-    print "big";
-```
+  if(is_adult(i + 18)) =
+    print i;
+~~~
 
-### Functions & Recursion
+### Modules, libraries, and plugins
 
-```el
-function fib(var int n) =
-  if(n <= 1) =
-    return n;
-  return fib(n - 1) + fib(n - 2);
-
-var int i = 0;
-while(i < 8) =
-  print fib(i);
-  i++;
-```
-
-### Arrays as Parameters & Return Values
-
-```el
-function sumOf(var int numbers[3]) =
-  return numbers[0] + numbers[1] + numbers[2];
-
-function makeArray() =
-  var int result[3] = {10, 20, 30};
-  return result;
-
-print sumOf([1, 2, 3]);   // list literal
-print sumOf(10);          // broadcast, every element becomes 10
-print makeArray()[1];     // indexed directly, no need to store it first
-```
-
-### Interactive Input & String Comparison
-
-```el
-var str[16] answer = input "Continue? (y/n): ";
-
-if(answer == "y") =
-  print "Continuing...";
-else =
-  print "Cancelled.";
-```
-
-### Modules & Libraries
-
-```el
-module "my_functions.ell";   // copy another file into this one
-library "mathx";             // load a library installed next to elvm
+~~~el
+module "math_utils.ell";
+library "mathx";
 
 print square(4);
-```
+~~~
 
-## Getting Started
+A `module` includes another source file. A `library` loads a reusable package from the library directory next to the ELVM executable. Libraries may also provide native plugins (`.dll`, `.so`, or `.dylib`).
 
-Install ELVM in your computer, read [Installation](content/getting-started/installation.md)
+## Execution architecture
 
-## License
+~~~text
+source.ell -> Lexer -> tokens -> Parser -> bytecode -> ELVM -> output
+~~~
 
-[Apache License](assets/LICENSE)
+| Component | Source files | Responsibility |
+|---|---|---|
+| Lexer | `src/lexer.c`, `src/lexer.h` | Converts source text into tokens. |
+| Parser/compiler | `src/parser.c`, `src/parser.h` | Parses syntax, checks types and scopes, and emits bytecode. |
+| Virtual machine | `src/elvm.c`, `src/elvm.h` | Executes bytecode and manages runtime state. |
+| Dictionaries | `src/dict.c`, `src/dict.h` | Implements ordered dictionaries and hash-based lookup. |
+| Plugins | `src/plugin.c`, `src/plugin.h`, `src/elplugin.h` | Loads native libraries and registers functions. |
+| Source and metadata | `src/source.c`, `src/json.c` | Tracks source locations and reads library metadata. |
+| Entry point | `src/main.c` | Loads source, invokes compilation, and starts ELVM. |
 
-Open source. Feel free to explore, contribute, and improve the language.
+## Getting started
 
-See the repository in github : https://github.com/DelfinIbnKadafi/El-Language
+- [Installation](content/getting-started/installation.md)
+- [Command-Line Usage](content/getting-started/command-line.md)
+- [Declaring Variables](content/variables/declaring-variables.md)
+- [Functions](content/functions/functions.md)
+- [Dictionaries](content/dictionaries/dictionary.md)
+
+## Project links
+
+- [El Language repository](https://github.com/DelfinIbnKadafi/El-Language)
+- [Latest releases](https://github.com/DelfinIbnKadafi/El-Language/releases)
+- [El Library repository](https://github.com/DelfinIbnKadafi/EL-Library)
+- [Library catalog](https://library.el-lang.my.id/)
+
+El Language is open source and distributed under the [Apache License 2.0](assets/LICENSE).

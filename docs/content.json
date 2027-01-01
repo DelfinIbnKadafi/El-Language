@@ -2,17 +2,21 @@
   "Getting Started": {
     "Welcome": {
       "file_md": "content/getting-started/welcome.md",
-      "desc": "Overview of EL and where to start reading."
+      "desc": "An overview of El Language, its design, features, and learning path."
     },
-    "installation": {
+    "Installation": {
       "file_md": "content/getting-started/installation.md",
-      "desc": "Install ELVM in your computer."
+      "desc": "Build or install ELVM and run an El source file."
+    },
+    "Command-Line Usage": {
+      "file_md": "content/getting-started/command-line.md",
+      "desc": "ELVM command syntax and the supported --version option."
     }
   },
   "Variables": {
     "Declaring Variables": {
       "file_md": "content/variables/declaring-variables.md",
-      "desc": "How to declare a variable, supported data types, and default values."
+      "desc": "How to declare variables, all supported data types, and default values."
     },
     "Assignment & Updates": {
       "file_md": "content/variables/assignment-and-updates.md",
@@ -20,7 +24,7 @@
     },
     "Scope: Global & Local": {
       "file_md": "content/variables/scope.md",
-      "desc": "How global and local variables work, and why EL doesn't allow shadowing."
+      "desc": "How global and local variables work, and why El does not allow shadowing."
     }
   },
   "Data Types": {
@@ -40,6 +44,10 @@
       "file_md": "content/data-types/str.md",
       "desc": "The str data type, including sized strings and truncation."
     },
+    "dict": {
+      "file_md": "content/dictionaries/dictionary.md",
+      "desc": "The dict data type: string-keyed values, nested dictionaries, copying, arrays, and functions."
+    },
     "Type Conversion": {
       "file_md": "content/data-types/type-conversion.md",
       "desc": "Converting between int, float, and str with int(), float(), and str()."
@@ -48,17 +56,17 @@
   "NONE Value": {
     "The NONE Value": {
       "file_md": "content/none-value/none.md",
-      "desc": "EL's universal 'no value yet' value, and how it behaves in math and conditions."
+      "desc": "NONE for uninitialized scalar values and dictionary entries."
     }
   },
   "Arrays": {
     "Arrays": {
       "file_md": "content/arrays/arrays.md",
-      "desc": "Declaring, indexing, and using array variables."
+      "desc": "Declaring, indexing, and using arrays, including dictionary arrays."
     },
     "Initial Values": {
       "file_md": "content/arrays/initial-values.md",
-      "desc": "Setting default/initial values for array variables."
+      "desc": "Setting default or initial values for array variables."
     },
     "Copying Values": {
       "file_md": "content/arrays/copying-values.md",
@@ -66,13 +74,9 @@
     }
   },
   "Dictionaries": {
-    "dict": {
-      "file_md": "content/dictionaries/dictionary.md",
-      "desc": "The dict data type: named values like a Python dictionary or JSON object, and arrays of dictionaries."
-    },
     "Dictionary Functions": {
       "file_md": "content/dictionaries/dictionary-functions.md",
-      "desc": "len(), has_key(), remove_key() and key_at() for dictionaries."
+      "desc": "len(), has_key(), remove_key(), and key_at() for dictionaries."
     }
   },
   "Operators": {
@@ -146,7 +150,7 @@
     },
     "For Loop": {
       "file_md": "content/control-flow/for-loop.md",
-      "desc": "The for loop: initialization, condition, and increment/decrement."
+      "desc": "The for loop: initialization, condition, and increment or decrement."
     },
     "While Loop": {
       "file_md": "content/control-flow/while-loop.md",
@@ -158,7 +162,7 @@
     },
     "Sleep Function": {
       "file_md": "content/control-flow/sleep.md",
-      "desc": "Pausing program execution for a number of milliseconds with sleep."
+      "desc": "Pausing program execution for a number of milliseconds with sleep()."
     }
   },
   "Functions": {
@@ -168,7 +172,7 @@
     },
     "Parameters": {
       "file_md": "content/functions/parameters.md",
-      "desc": "Passing values into a function."
+      "desc": "Passing scalar values and dictionaries into a function."
     },
     "Array Parameters": {
       "file_md": "content/functions/array-parameters.md",
@@ -176,15 +180,15 @@
     },
     "Return": {
       "file_md": "content/functions/return.md",
-      "desc": "Returning a value from a function with return."
+      "desc": "Returning values from functions, including dictionaries."
     },
     "Returning Arrays": {
       "file_md": "content/functions/returning-arrays.md",
-      "desc": "Returning an array from a function."
+      "desc": "Returning supported arrays from a function."
     },
     "Recursion": {
       "file_md": "content/functions/recursion.md",
-      "desc": "How EL supports recursive function calls."
+      "desc": "How El supports recursive function calls."
     }
   },
   "Modules & Libraries": {
