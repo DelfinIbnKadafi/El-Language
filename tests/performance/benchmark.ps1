@@ -5,7 +5,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$elvm = (Get-Command elvm -ErrorAction Stop).Source
+$localElvm = Join-Path $root 'compiler\elvm.exe'
+if (Test-Path -LiteralPath $localElvm) {
+    $elvm = $localElvm
+} else {
+    $elvm = (Get-Command elvm -ErrorAction Stop).Source
+}
 $python = (Get-Command py -ErrorAction Stop).Source
 $node = (Get-Command node -ErrorAction Stop).Source
 $gcc = (Get-Command gcc -ErrorAction Stop).Source
