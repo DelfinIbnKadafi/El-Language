@@ -64,7 +64,7 @@ elvm hello.ell
 
 ### Types and variables
 
-El provides `int`, `float`, `bool`, `str`, and `dict`. Strings can declare an explicit maximum length; when no size is given, the default maximum is 255 characters.
+El provides `int`, `float`, `bool`, `str`, and `dict`. Strings can declare an explicit maximum length; when no size is given, the default maximum is 255 bytes.
 
 ~~~el
 var int age = 21;

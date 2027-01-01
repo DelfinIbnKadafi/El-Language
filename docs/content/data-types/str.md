@@ -23,7 +23,7 @@ print name;
 
 ## Behavior
 
-- Every `str` variable has a maximum length in characters. If you don't specify one with `str[size]`, the default maximum is 255 characters. See [Sized Strings](content/strings/sized-strings.md) for the full behavior, including truncation.
+- Every `str` variable has a maximum length in bytes. The size is measured in bytes, not Unicode code points; a multi-byte UTF-8 character can use more than one byte. If you don't specify a size with `str[size]`, the default maximum is 255 bytes. See [Sized Strings](content/strings/sized-strings.md) for the full behavior, including truncation.
 - `str` values can only be compared with `==` and `!=`. See [String Comparison](content/strings/string-comparison.md).
 - `str` does not support concatenation with `+`.
 - A `str` variable declared without an initial value holds [`NONE`](content/none-value/none.md) until assigned.

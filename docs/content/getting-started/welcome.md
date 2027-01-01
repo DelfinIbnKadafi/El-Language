@@ -24,7 +24,7 @@ The language focuses on readable syntax, explicit types, predictable scope rules
 | `int` | Whole numbers. |
 | `float` | Decimal numbers. |
 | `bool` | `true` or `false`. |
-| `str` | Text with a maximum length; the default maximum is 255 characters. |
+| `str` | Text with a maximum length; the default maximum is 255 bytes. |
 | `dict` | A collection of string-keyed values. Values can be numbers, text, booleans, `NONE`, or nested dictionaries. |
 
 `NONE` is the uninitialized value for `int`, `float`, `bool`, and `str` variables, and can also be stored in dictionary entries. A `dict` declaration creates an empty dictionary.

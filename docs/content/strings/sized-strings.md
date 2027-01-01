@@ -1,6 +1,6 @@
 # Sized Strings
 
-Every `str` variable has a maximum number of characters it can hold. EL calls this a sized string.
+Every `str` variable has a maximum number of bytes it can hold. EL calls this a sized string. The size is measured in bytes, not Unicode code points; a multi-byte UTF-8 character can use more than one byte.
 
 ## Declaration
 
@@ -16,7 +16,7 @@ var str[5] username;
 
 ## Default Size
 
-If you don't specify a size, the default maximum is 255 characters.
+If you don't specify a size, the default maximum is 255 bytes.
 
 ```el
 var str name;
@@ -35,7 +35,7 @@ print text;
 // prints "Hello"
 ```
 
-Extra characters are simply removed, and the program continues running normally.
+Extra bytes are simply removed, and the program continues running normally.
 
 ## Related
 

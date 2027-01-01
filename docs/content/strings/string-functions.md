@@ -2,7 +2,7 @@
 
 ## len()
 
-Returns the length of a `str`, the size of an array, or the number of keys in a dictionary.
+Returns the byte length of a `str`, the size of an array, or the number of keys in a dictionary.
 
 ~~~el
 var str[16] name = "Delfin";
@@ -21,7 +21,7 @@ print len(profile);
 ### Behavior
 
 - On an array (of any supported element type, including `dict`) referenced by name **without** an index, `len()` gives the array's declared size.
-- On a string value — a literal, a `str` variable, an indexed element of a `str` array, or another string-producing expression — `len()` measures the string's current length at runtime.
+- On a string value — a literal, a `str` variable, an indexed element of a `str` array, or another string-producing expression — `len()` measures the string's current byte length at runtime.
 - On a dictionary, `len()` gives its number of keys. For an array of dictionaries, `len(users)` gives the array size, while `len(users[0])` gives the number of keys in the first dictionary.
 - `len()` of a [`NONE`](content/none-value/none.md) string is `NONE`.
 
