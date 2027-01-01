@@ -1,11 +1,17 @@
-param(
+﻿param(
     [ValidateRange(1, 20)]
     [int]$Runs = 5
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$elvm = (Get-Command elvm -ErrorAction Stop).Source
+$repoRoot = Split-Path -Parent $root
+$localElvm = Join-Path $repoRoot 'compiler\elvm.exe'
+if (Test-Path -LiteralPath $localElvm) {
+    $elvm = $localElvm
+} else {
+    $elvm = (Get-Command elvm -ErrorAction Stop).Source
+}
 $python = (Get-Command py -ErrorAction Stop).Source
 $node = (Get-Command node -ErrorAction Stop).Source
 $gcc = (Get-Command gcc -ErrorAction Stop).Source
@@ -117,3 +123,4 @@ finally {
         Remove-Item -LiteralPath $nativeProgram
     }
 }
+

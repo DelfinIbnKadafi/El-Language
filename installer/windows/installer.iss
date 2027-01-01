@@ -1,5 +1,5 @@
 #define AppName "ELVM"
-#define AppVersion "0.8.5"
+#define AppVersion "0.9.0"
 
 [Setup]
 AppId={{A81C25B7-9F41-4C75-B90E-2A0F6B12A001}

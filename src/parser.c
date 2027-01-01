@@ -6998,6 +6998,93 @@ Token ParseStatement(Token token) {
 }
 
 // Convert source into bytecode
+static void OptimizeBytecode(void) {
+  int n = bytecodeCount;
+  char* removed = calloc((size_t)n, 1);
+  if(removed == NULL) ParserOutOfMemory();
+
+  /* Fuse scalar compound assignment:
+     PUSH_VAR x; PUSH_NUMBER c; ADD/SUB; STORE_VAR x  -> ADD/SUB_CONST_SCALAR x,c */
+  for(int i = 0; i + 3 < n; i++) {
+    Instruction* a = &bytecode[i];
+    Instruction* b = &bytecode[i+1];
+    Instruction* c = &bytecode[i+2];
+    Instruction* d = &bytecode[i+3];
+    if(a->opcode == OP_PUSH_VAR &&
+       b->opcode == OP_PUSH_NUMBER &&
+       (c->opcode == OP_ADD || c->opcode == OP_SUB) &&
+       d->opcode == OP_STORE_VAR &&
+       a->varIndex == d->varIndex && a->isLocal == d->isLocal) {
+      Instruction fused = *d;
+      fused.opcode = (c->opcode == OP_ADD) ? OP_ADD_CONST_SCALAR : OP_SUB_CONST_SCALAR;
+      fused.numberValue = b->numberValue;
+      fused.line = d->line;
+      bytecode[i] = fused;
+      removed[i+1] = removed[i+2] = removed[i+3] = 1;
+      i += 3;
+    }
+  }
+
+  /* Fuse scalar var-vs-const comparison followed by conditional jump:
+     PUSH_VAR x; PUSH_NUMBER c; CMP_xx; JUMP_IF_FALSE t -> JMP_IF_VAR_xx_CONST */
+  for(int i = 0; i + 3 < n; i++) {
+    if(removed[i]) continue;
+    Instruction* a = &bytecode[i];
+    Instruction* b = &bytecode[i+1];
+    Instruction* c = &bytecode[i+2];
+    Instruction* d = &bytecode[i+3];
+    if(a->opcode == OP_PUSH_VAR &&
+       b->opcode == OP_PUSH_NUMBER &&
+       d->opcode == OP_JUMP_IF_FALSE) {
+      Opcode fused = (Opcode)0;
+      if(c->opcode == OP_CMP_LT) fused = OP_JMP_IF_VAR_LT_CONST;
+      else if(c->opcode == OP_CMP_LE) fused = OP_JMP_IF_VAR_LE_CONST;
+      else if(c->opcode == OP_CMP_GT) fused = OP_JMP_IF_VAR_GT_CONST;
+      else if(c->opcode == OP_CMP_GE) fused = OP_JMP_IF_VAR_GE_CONST;
+      else if(c->opcode == OP_CMP_EQ) fused = OP_JMP_IF_VAR_EQ_CONST;
+      else if(c->opcode == OP_CMP_NE) fused = OP_JMP_IF_VAR_NE_CONST;
+      if(fused != (Opcode)0) {
+        Instruction j = *d;
+        j.opcode = fused;
+        j.varIndex = a->varIndex;
+        j.isLocal = a->isLocal;
+        j.numberValue = b->numberValue;
+        j.line = d->line;
+        bytecode[i] = j;
+        removed[i+1] = removed[i+2] = removed[i+3] = 1;
+        i += 3;
+      }
+    }
+  }
+
+  int* newIndex = malloc((size_t)(n + 1) * sizeof(int));
+  if(newIndex == NULL) ParserOutOfMemory();
+  int write = 0;
+  for(int i = 0; i < n; i++) {
+    newIndex[i] = write;
+    if(!removed[i]) {
+      if(write != i) bytecode[write] = bytecode[i];
+      write++;
+    }
+  }
+  newIndex[n] = write;
+
+  for(int i = 0; i < write; i++) {
+    Opcode op = bytecode[i].opcode;
+    if(op == OP_JUMP || op == OP_JUMP_IF_FALSE ||
+       op == OP_JMP_IF_VAR_LT_CONST || op == OP_JMP_IF_VAR_LE_CONST ||
+       op == OP_JMP_IF_VAR_GT_CONST || op == OP_JMP_IF_VAR_GE_CONST ||
+       op == OP_JMP_IF_VAR_EQ_CONST || op == OP_JMP_IF_VAR_NE_CONST) {
+      int target = bytecode[i].jumpTarget;
+      if(target >= 0 && target <= n) bytecode[i].jumpTarget = newIndex[target];
+    }
+  }
+
+  bytecodeCount = write;
+  free(newIndex);
+  free(removed);
+}
+
 void Compile() {
   bytecodeCap = INITIAL_BYTECODE_CAP;
   bytecode = malloc((size_t) bytecodeCap * sizeof(Instruction));
@@ -7017,6 +7104,8 @@ void Compile() {
   halt.opcode = OP_HALT;
   
   EmitInstruction(halt);
+
+  OptimizeBytecode();
   
   // Compilation is done, so the peak variable count is now final -- the VM
   // uses this to size its own storage, instead of a fixed cap.

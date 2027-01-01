@@ -218,7 +218,17 @@ typedef enum {
   // temporary dictionary that holds a copy (nothing happens if it already is
   // a temporary one). A dictionary given to a function, or returned from it,
   // is passed this way: by value, like an array.
-  OP_DICT_REF_CLONE
+  OP_DICT_REF_CLONE,
+
+  // Fused hot-path opcodes (peephole-optimized)
+  OP_ADD_CONST_SCALAR,
+  OP_SUB_CONST_SCALAR,
+  OP_JMP_IF_VAR_LT_CONST,
+  OP_JMP_IF_VAR_LE_CONST,
+  OP_JMP_IF_VAR_GT_CONST,
+  OP_JMP_IF_VAR_GE_CONST,
+  OP_JMP_IF_VAR_EQ_CONST,
+  OP_JMP_IF_VAR_NE_CONST
 } Opcode;
 
 // Which native implementation OP_CALL_BUILTIN should run. len() only
