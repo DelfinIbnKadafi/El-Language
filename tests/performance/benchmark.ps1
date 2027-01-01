@@ -1,11 +1,12 @@
-param(
+﻿param(
     [ValidateRange(1, 20)]
     [int]$Runs = 5
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$localElvm = Join-Path $root 'compiler\elvm.exe'
+$repoRoot = Split-Path -Parent $root
+$localElvm = Join-Path $repoRoot 'compiler\elvm.exe'
 if (Test-Path -LiteralPath $localElvm) {
     $elvm = $localElvm
 } else {
@@ -122,3 +123,4 @@ finally {
         Remove-Item -LiteralPath $nativeProgram
     }
 }
+
