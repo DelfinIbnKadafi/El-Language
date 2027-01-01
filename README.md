@@ -112,7 +112,7 @@ print scores[0];
 print repeated[2];
 ~~~
 
-Arrays can be passed to and returned from functions by value. Arrays of dictionaries are also supported, with dictionary-specific indexing; see the [dictionary reference](https://el-lang.my.id/).
+Arrays of `int`, `float`, `bool`, and `str` can be passed to and returned from functions by value. Arrays of `dict` are also supported for storage and indexing, but cannot currently be passed to or returned from functions; see the [dictionary reference](https://el-lang.my.id/).
 
 ### Dictionaries
 
