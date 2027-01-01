@@ -124,7 +124,7 @@ Signature rules:
 - Parameter types: `int`, `float`, `bool`, `str`.
 - Return type: `int`, `float`, `bool`, `str`.
 - Omit `:returntype` for a function that returns nothing.
-- Maximum parameters: 16.
+- Parameter types are stored dynamically; there is no fixed language-level parameter-count limit. Practical limits depend on available memory and runtime resources.
 
 `Register` returns `1` on success, `0` on invalid signature/invalid registration.
 
