@@ -141,7 +141,7 @@ The script runs the same workload five times for each language and reports the m
 Test machine: Intel Core i7-4700HQ (4 cores/8 threads), 8 GB RAM, Windows 10 Pro 10.0.19045.
 
 Tool versions:
-> ELVM 0.8.5
+> ELVM 0.9.0
 > GCC 16.2.0
 > Python 3.14.7
 > Node.js 24.22.1.
