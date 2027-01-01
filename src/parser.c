@@ -822,9 +822,7 @@ Token ParseArrayArgument(FunctionSymbol* func, int argIndex, Token nameToken, To
           ExprResult value = ParseNumericExpression(itemToken);
           
           if(paramType == VAR_INT) {
-          
             AdaptDictReadToInt(&value);
-          
           }
           
           if(paramType == VAR_INT && value.type == VAR_FLOAT) {
@@ -833,6 +831,18 @@ Token ParseArrayArgument(FunctionSymbol* func, int argIndex, Token nameToken, To
           
           itemToken = value.next;
         }
+        
+        // The callee pops one NONE flag and one value per element, in
+        // reverse element order. Keep the flag paired with the value on the
+        // numeric stack; string values themselves use the separate string
+        // stack, but their NONE flags still live on the numeric stack.
+        Instruction flag = {0};
+        
+        flag.opcode = OP_PUSH_LAST_NONE_FLAG;
+        flag.valueType = paramType == VAR_STR ? VAR_STR : VAR_INT;
+        flag.line = nameToken.line;
+        
+        EmitInstruction(flag);
         
         count++;
         
@@ -947,21 +957,22 @@ Token ParseArrayArgument(FunctionSymbol* func, int argIndex, Token nameToken, To
   if(paramType == VAR_BOOL) {
     BoolResult value = ParseBoolValue(token);
     
+    Instruction firstFlag = {0};
+    firstFlag.opcode = OP_PUSH_LAST_NONE_FLAG;
+    firstFlag.line = nameToken.line;
+    EmitInstruction(firstFlag);
+    
+    // Each element is staged as a value/flag pair because the callee pops
+    // those pairs in reverse order from the shared numeric stack.
     for(int i = 1; i < paramSize; i++) {
       Instruction dup = {0};
-      
-      dup.opcode = OP_DUP;
+      dup.opcode = OP_DUP_ARRAY_ARG_VALUE;
       dup.line = nameToken.line;
-      
       EmitInstruction(dup);
-    }
-    
-    for(int i = 0; i < paramSize; i++) {
-      Instruction flag = {0};
       
+      Instruction flag = {0};
       flag.opcode = OP_PUSH_LAST_NONE_FLAG;
       flag.line = nameToken.line;
-      
       EmitInstruction(flag);
     }
     
@@ -971,31 +982,29 @@ Token ParseArrayArgument(FunctionSymbol* func, int argIndex, Token nameToken, To
   ExprResult value = ParseNumericExpression(token);
   
   if(paramType == VAR_INT) {
-  
     AdaptDictReadToInt(&value);
-  
   }
   
   if(paramType == VAR_INT && value.type == VAR_FLOAT) {
     CompileError(nameToken.line, "Cannot use a float value in int array parameter %d of function '%s'", argIndex + 1, func->name);
   }
   
+  Instruction firstFlag = {0};
+  firstFlag.opcode = OP_PUSH_LAST_NONE_FLAG;
+  firstFlag.line = nameToken.line;
+  EmitInstruction(firstFlag);
+  
+  // Duplicate the value beneath the preceding flag, then append its flag.
+  // This preserves single evaluation while keeping every pair adjacent.
   for(int i = 1; i < paramSize; i++) {
     Instruction dup = {0};
-    
-    dup.opcode = OP_DUP;
+    dup.opcode = OP_DUP_ARRAY_ARG_VALUE;
     dup.line = nameToken.line;
-    
     EmitInstruction(dup);
-  }
-  
-  // OP_DUP preserves lastPushedIsNone, so all copies share the flag.
-  for(int i = 0; i < paramSize; i++) {
-    Instruction flag = {0};
     
+    Instruction flag = {0};
     flag.opcode = OP_PUSH_LAST_NONE_FLAG;
     flag.line = nameToken.line;
-    
     EmitInstruction(flag);
   }
   
