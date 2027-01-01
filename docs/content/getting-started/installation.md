@@ -1,50 +1,78 @@
 # Installation
 
-Install ELVM in your computer.
+Install ELVM from a prebuilt release or build it from source.
 
-## 1. Install ELVM
+## 1. Download a release
 
-Clone El Language Repository.
+Open the [El Language Releases](https://github.com/DelfinIbnKadafi/El-Language/releases) page and choose a package for your operating system.
 
-```bash
+- **Windows:** Download and run the Windows setup package, or download the standalone `elvm.exe`.
+- **Linux:** Download the Linux setup script or the standalone `elvm` binary. For the setup script, make it executable before running it.
+- **macOS or another environment:** If a compatible prebuilt package is unavailable, build from source with a supported C compiler and Make.
+
+The Windows setup also installs `ellib`, the El library manager.
+
+## 2. Build from source
+
+The repository uses a C99-compatible compiler and GNU Make. GCC is the default compiler in the Makefile.
+
+~~~sh
 git clone https://github.com/DelfinIbnKadafi/El-Language.git
-```
-
-And compile the src files.
-
-```bash
 cd El-Language
 make
-```
+~~~
 
-Or download the compatible version in repository.
+The output is:
 
-Go to https://github.com/DelfinIbnKadafi/El-Language and find release tab and download 
-ELVM that compatible with your computer.
+- `compiler/elvm` on Unix-like systems.
+- `compiler/elvm.exe` on Windows.
 
-## 2. Run the files
+On Linux, the build links the system dynamic-loader library because native plugin loading uses it.
 
-Run using :
+## 3. Run a program
 
-```bash
-./path_into_elvm file.ell
-```
+Save an El program as `hello.ell`:
 
-Or
+~~~el
+print "Hello, World!";
+~~~
 
-```bash
-elvm.exe files.ell
-```
+Run it from a terminal:
 
-## 3. Libraries (optional)
+~~~sh
+elvm hello.ell
+~~~
 
-Libraries used with `library "name";` are searched in a folder named `library` placed in the same folder as the `elvm` executable, not in the folder where you run your program.
+When running the freshly built binary from the repository, use its path:
 
-```
+~~~sh
+./compiler/elvm hello.ell
+~~~
+
+On Windows PowerShell:
+
+~~~powershell
+.\compiler\elvm.exe hello.ell
+~~~
+
+For the supported command syntax and version check, see [Command-Line Usage](content/getting-started/command-line.md).
+
+## 4. Libraries (optional)
+
+Libraries used with `library "name";` are searched in a folder named `library` placed next to the `elvm` executable, not in the directory from which you run the program.
+
+~~~text
 elvm
 library/
   mathx/
     library.json
-```
+    core.ell
+~~~
 
-See [Library](content/modules/library.md) and [Creating a Library](content/modules/creating-a-library.md).
+See [Library](content/modules/library.md), [Creating a Library](content/modules/creating-a-library.md), and [Plugins](content/modules/plugins.md).
+
+## Related
+
+- [Command-Line Usage](content/getting-started/command-line.md)
+- [Library](content/modules/library.md)
+- [Creating a Library](content/modules/creating-a-library.md)
