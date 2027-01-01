@@ -19,7 +19,7 @@ Use `{}` to give each index its own value.
 var int test[3] = {1, 2, 3};
 ```
 
-The number of values inside `{}` must match the declared array size.
+The number of values inside `{}` can be less than or equal to the declared array size. Any elements not explicitly initialized remain `NONE`; providing more values than the declared size is a compile-time error.
 
 ## Example
 
