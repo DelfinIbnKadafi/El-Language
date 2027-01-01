@@ -148,12 +148,12 @@ Tool versions:
 
 | Language/runtime | Median wall time | Median CPU time | Median CPU | Peak working set |
 |---|---:|---:|---:|---:|
-| El (ELVM) | 1.024 s | 0.922 s | 90.9% | 3.05 MiB |
-| C (GCC `-O2`) | 0.061 s | 0.016 s | 20.7% | 1.98 MiB |
-| Python | 0.346 s | 0.063 s | 19.4% | 6.87 MiB |
-| JavaScript (Node.js) | 0.123 s | 0.094 s | 74.8% | 35.77 MiB |
+| El (ELVM) | 0.066 s | 0.031 s | 36.2% | 3.02 MiB |
+| C (GCC `-O2`) | 0.045 s | 0.016 s | 35.0% | 1.97 MiB |
+| Python | 0.308 s | 0.031 s | 11.7% | 6.84 MiB |
+| JavaScript (Node.js) | 0.126 s | 0.109 s | 78.8% | 35.66 MiB |
 
-Each program performs one million iterations with the same addition and conditional operations; all produce `999982`. In this test, C had the shortest wall time, followed by JavaScript, Python, and El/ELVM. These results apply only to this workload and machine; they are not a general ranking of programming languages. Wall time includes startup, so launch overhead has a noticeable effect, especially on the short C run. Windows CPU-time accounting also has limited resolution for processes this short. Results may vary with temperature, background load, power mode, and runtime versions; run the script on your own machine to measure again.
+Each program performs one million iterations with the same addition and conditional operations; all produce `999982`. In this test, C had the shortest wall time, followed by El/ELVM, JavaScript, and Python. These results apply only to this workload and machine; they are not a general ranking of programming languages. Wall time includes startup, so launch overhead has a noticeable effect, especially on the short runs. Windows CPU-time accounting also has limited resolution for processes this short. Results may vary with temperature, background load, power mode, and runtime versions; run the script on your own machine to measure again.
 
 ## Installations
 
