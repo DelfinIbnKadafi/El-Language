@@ -45,7 +45,7 @@ El Language has library manager call with ellib. Usually, ellib is including in 
 
 Install from official repository https://github.com/DelfinIbnKadafi/El-Library
 
-Check all library list (Offical) in https://library.el-lang.my.id/
+Check all library list (Official) in https://library.el-lang.my.id/
 
 ```bash
 ellib install <lib_name>
