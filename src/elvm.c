@@ -49,7 +49,7 @@ void FormatIntValue(double value, char* out, size_t outSize) {
 }
 
 // Push a value onto the numeric evaluation stack (see 'double stack[]' below).
-void Push(double value);
+static inline void Push(double value);
 
 Variable* variables;
 int variableCount = 0;
@@ -683,7 +683,7 @@ double stack[MAX_STACK];
 int stackTop = 0;
 
 // Push value onto evaluation stack
-void Push(double value) {
+static inline void Push(double value) {
   if(stackTop >= MAX_STACK) {
     printf("%s : Stack overflow: expression nesting or recursion too deep\n", currentFilename);
     exit(1);
@@ -693,13 +693,13 @@ void Push(double value) {
 }
 
 // Pop value from evaluation stack
-double Pop() {
+static inline double Pop() {
   return stack[--stackTop];
 }
 
 // Validate an array index is within bounds, stopping the program with a clear
 // error if not. Returns the index as an int for convenience.
-int CheckBounds(double rawIndex, int size, int line) {
+static inline int CheckBounds(double rawIndex, int size, int line) {
   // Check before converting to int: casting a huge (or NaN) double to int is
   // undefined behavior and can wrap into a seemingly valid index.
   if(!(rawIndex >= 0 && rawIndex < size)) {
@@ -734,7 +734,7 @@ void CheckAllocationSize(long long count, long long elementSize, int line) {
 
 // Resolve a variable reference to its physical storage: the global table for
 // a global variable, or the currently-active call's own slot for a local one.
-Variable* ResolveVariable(int varIndex, int isLocal) {
+static inline Variable* ResolveVariable(int varIndex, int isLocal) {
   if(isLocal) {
     return localSlots[varIndex];
   }
@@ -1487,27 +1487,28 @@ void VMRun(Instruction* code, int count, char* filename) {
   InitVariableStorage();
   srand((unsigned int) time(NULL));
   
+  Instruction* ins;
   while(ip < count) {
-    Instruction instruction = code[ip++];
+    ins = &code[ip++];
     
-    switch(instruction.opcode) {
+    switch(ins->opcode) {
       case OP_PRINT:
-        printf("%s\n", instruction.text);
+        printf("%s\n", ins->text);
         break;
       case OP_PRINT_VALUE: {
         double value = Pop();
         
-        if(instruction.propagateNone && lastPushedIsNone) {
+        if(ins->propagateNone && lastPushedIsNone) {
           printf("NONE\n");
-        } else if(instruction.valueType == VAR_FLOAT) {
-          if(instruction.dictOp == 1 && value == floor(value) && value > -1e15 && value < 1e15) {
+        } else if(ins->valueType == VAR_FLOAT) {
+          if(ins->dictOp == 1 && value == floor(value) && value > -1e15 && value < 1e15) {
             // Math on dictionary numbers: a whole result is written without
             // exponent, like the int it most likely is
             printf("%.0f\n", value == 0 ? 0.0 : value);
           } else {
             printf("%g\n", value);
           }
-        } else if(instruction.valueType == VAR_BOOL) {
+        } else if(ins->valueType == VAR_BOOL) {
           printf("%s\n", value != 0 ? "true" : "false");
         } else {
           char piece[64];
@@ -1518,11 +1519,11 @@ void VMRun(Instruction* code, int count, char* filename) {
         break;
       }
       case OP_PRINT_STR_VAR: {
-        Variable* v = ResolveVariable(instruction.varIndex, instruction.isLocal);
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
         int idx = 0;
         
-        if(instruction.destIsArray) {
-          idx = CheckBounds(Pop(), v->arraySize, instruction.line);
+        if(ins->destIsArray) {
+          idx = CheckBounds(Pop(), v->arraySize, ins->line);
         }
         
         if(v->isNone[idx]) {
@@ -1535,30 +1536,30 @@ void VMRun(Instruction* code, int count, char* filename) {
       case OP_DECLARE_INT:
       case OP_DECLARE_FLOAT:
       case OP_DECLARE_BOOL: {
-        Variable* v = instruction.isLocal ? BindLocalSlot(instruction.varIndex) : &variables[instruction.varIndex];
+        Variable* v = ins->isLocal ? BindLocalSlot(ins->varIndex) : &variables[ins->varIndex];
         
         FreeVariableStorage(v);
         
-        strncpy(v->name, instruction.text, TOKEN_MAX_LEN - 1);
+        strncpy(v->name, ins->text, TOKEN_MAX_LEN - 1);
         v->name[TOKEN_MAX_LEN - 1] = '\0';
         
-        if(instruction.opcode == OP_DECLARE_INT) {
+        if(ins->opcode == OP_DECLARE_INT) {
           v->type = VAR_INT;
-        } else if(instruction.opcode == OP_DECLARE_FLOAT) {
+        } else if(ins->opcode == OP_DECLARE_FLOAT) {
           v->type = VAR_FLOAT;
         } else {
           v->type = VAR_BOOL;
         }
         
-        int size = instruction.isArray ? instruction.arraySize : 1;
+        int size = ins->isArray ? ins->arraySize : 1;
         
-        v->isArray = instruction.isArray;
+        v->isArray = ins->isArray;
         v->arraySize = size;
         
-        AllocateNumberStorage(v, size, instruction.line);
+        AllocateNumberStorage(v, size, ins->line);
         
-        if(instruction.isArray) {
-          if(instruction.arrayBindMode) {
+        if(ins->isArray) {
+          if(ins->arrayBindMode) {
             // Parameter bind: caller has already pushed exactly one value
             // per element, in order (a broadcast-style call expands to N
             // identical pushes on the caller's side -- see
@@ -1575,40 +1576,40 @@ void VMRun(Instruction* code, int count, char* filename) {
               v->isNone[i] = 1;
             }
           }
-        } else if(instruction.storeNone) {
+        } else if(ins->storeNone) {
           v->isNone[0] = 1;
         } else {
           // Scalar: pop its single initializer value (also used to bind a
           // numeric parameter -- the caller already pushed the argument
           // value before jumping in)
           v->numbers[0] = Pop();
-          v->isNone[0] = instruction.propagateNone ? lastPushedIsNone : 0;
+          v->isNone[0] = ins->propagateNone ? lastPushedIsNone : 0;
         }
         
         variableCount++;
         break;
       }
       case OP_DECLARE_STR: {
-        Variable* v = instruction.isLocal ? BindLocalSlot(instruction.varIndex) : &variables[instruction.varIndex];
+        Variable* v = ins->isLocal ? BindLocalSlot(ins->varIndex) : &variables[ins->varIndex];
         
         FreeVariableStorage(v);
         
-        strncpy(v->name, instruction.text, TOKEN_MAX_LEN - 1);
+        strncpy(v->name, ins->text, TOKEN_MAX_LEN - 1);
         v->name[TOKEN_MAX_LEN - 1] = '\0';
         
         v->type = VAR_STR;
         
-        int size = instruction.isArray ? instruction.arraySize : 1;
-        int strSize = instruction.strSize > 0 ? instruction.strSize : (MAX_STR_LEN - 1);
+        int size = ins->isArray ? ins->arraySize : 1;
+        int strSize = ins->strSize > 0 ? ins->strSize : (MAX_STR_LEN - 1);
         
-        v->isArray = instruction.isArray;
+        v->isArray = ins->isArray;
         v->arraySize = size;
         v->strSize = strSize;
         
-        AllocateStringStorage(v, size, strSize, instruction.line);
+        AllocateStringStorage(v, size, strSize, ins->line);
         
-        if(instruction.isArray) {
-          if(instruction.arrayBindMode) {
+        if(ins->isArray) {
+          if(ins->arrayBindMode) {
             // Parameter bind: caller has already pushed exactly one string
             // per element, in order (a broadcast-style call expands to N
             // identical pushes on the caller's side). Pop them back out in
@@ -1629,7 +1630,7 @@ void VMRun(Instruction* code, int count, char* filename) {
               v->isNone[i] = 1;
             }
           }
-        } else if(instruction.storeNone) {
+        } else if(ins->storeNone) {
           v->isNone[0] = 1;
         } else {
           // Scalar: copy its single initializer string (also used to bind a
@@ -1637,7 +1638,7 @@ void VMRun(Instruction* code, int count, char* filename) {
           // via sourceFromArgStack inside ResolveStoreSource)
           int isNone = 0;
           
-          char* value = ResolveStoreSource(instruction, &isNone);
+          char* value = ResolveStoreSource((*ins), &isNone);
           
           strncpy(v->strings[0], value, strSize);
           v->strings[0][strSize] = '\0';
@@ -1650,25 +1651,25 @@ void VMRun(Instruction* code, int count, char* filename) {
         break;
       }
       case OP_STORE_VAR: {
-        Variable* v = ResolveVariable(instruction.varIndex, instruction.isLocal);
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
         
         // Overwrite an existing scalar int, float, or bool variable
-        if(instruction.storeNone) {
+        if(ins->storeNone) {
           v->isNone[0] = 1;
         } else {
           v->numbers[0] = Pop();
-          v->isNone[0] = instruction.propagateNone ? lastPushedIsNone : 0;
+          v->isNone[0] = ins->propagateNone ? lastPushedIsNone : 0;
         }
         break;
       }
       case OP_STORE_STR: {
-        Variable* v = ResolveVariable(instruction.varIndex, instruction.isLocal);
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
         
-        if(instruction.storeNone) {
+        if(ins->storeNone) {
           int destIdx = 0;
           
-          if(instruction.destIsArray) {
-            destIdx = CheckBounds(Pop(), v->arraySize, instruction.line);
+          if(ins->destIsArray) {
+            destIdx = CheckBounds(Pop(), v->arraySize, ins->line);
           }
           
           v->strings[destIdx][0] = '\0';
@@ -1682,12 +1683,12 @@ void VMRun(Instruction* code, int count, char* filename) {
           int maxLen = v->strSize;
           int isNone = 0;
           
-          char* value = ResolveStoreSource(instruction, &isNone);
+          char* value = ResolveStoreSource((*ins), &isNone);
           
           int destIdx = 0;
           
-          if(instruction.destIsArray) {
-            destIdx = CheckBounds(Pop(), v->arraySize, instruction.line);
+          if(ins->destIsArray) {
+            destIdx = CheckBounds(Pop(), v->arraySize, ins->line);
           }
           
           strncpy(v->strings[destIdx], value, maxLen);
@@ -1700,51 +1701,51 @@ void VMRun(Instruction* code, int count, char* filename) {
         break;
       }
       case OP_PUSH_NUMBER:
-        Push(instruction.numberValue);
-        lastPushedIsNone = instruction.storeNone;
+        Push(ins->numberValue);
+        lastPushedIsNone = ins->storeNone;
         break;
       case OP_PUSH_VAR: {
-        Variable* v = ResolveVariable(instruction.varIndex, instruction.isLocal);
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
         
         Push(v->numbers[0]);
         lastPushedIsNone = v->isNone[0];
         break;
       }
       case OP_PUSH_ARR: {
-        Variable* v = ResolveVariable(instruction.varIndex, instruction.isLocal);
-        int idx = CheckBounds(Pop(), v->arraySize, instruction.line);
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
+        int idx = CheckBounds(Pop(), v->arraySize, ins->line);
         
         Push(v->numbers[idx]);
         lastPushedIsNone = v->isNone[idx];
         break;
       }
       case OP_STORE_ARR: {
-        Variable* v = ResolveVariable(instruction.varIndex, instruction.isLocal);
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
         
-        if(instruction.storeNone) {
-          int idx = CheckBounds(Pop(), v->arraySize, instruction.line);
+        if(ins->storeNone) {
+          int idx = CheckBounds(Pop(), v->arraySize, ins->line);
           
           v->isNone[idx] = 1;
         } else {
           double value = Pop();
-          int idx = CheckBounds(Pop(), v->arraySize, instruction.line);
+          int idx = CheckBounds(Pop(), v->arraySize, ins->line);
           
           v->numbers[idx] = value;
-          v->isNone[idx] = instruction.propagateNone ? lastPushedIsNone : 0;
+          v->isNone[idx] = ins->propagateNone ? lastPushedIsNone : 0;
         }
         break;
       }
       case OP_BROADCAST_ARR: {
-        Variable* v = ResolveVariable(instruction.varIndex, instruction.isLocal);
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
         
         // Fill every element of the array with the same value, evaluated once.
         // Keeps bytecode size constant regardless of array size.
         double value = 0;
         int noneFlag = 1;
         
-        if(!instruction.storeNone) {
+        if(!ins->storeNone) {
           value = Pop();
-          noneFlag = instruction.propagateNone ? lastPushedIsNone : 0;
+          noneFlag = ins->propagateNone ? lastPushedIsNone : 0;
         }
         
         int size = v->arraySize;
@@ -1756,7 +1757,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         break;
       }
       case OP_BROADCAST_STR_ARR: {
-        Variable* v = ResolveVariable(instruction.varIndex, instruction.isLocal);
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
         
         // Fill every element of a string array with the same text, resolved
         // once and truncated to the array's own strSize.
@@ -1764,11 +1765,11 @@ void VMRun(Instruction* code, int count, char* filename) {
         char* buffer;
         int noneFlag;
         
-        if(instruction.storeNone) {
+        if(ins->storeNone) {
           buffer = DupString("");
           noneFlag = 1;
         } else {
-          buffer = ResolveStoreSource(instruction, &noneFlag);
+          buffer = ResolveStoreSource((*ins), &noneFlag);
         }
         
         int size = v->arraySize;
@@ -1811,7 +1812,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         double a = Pop();
         
         if(b == 0) {
-          printf("%s (%d) : Division by zero\n", LocationFile(instruction.line), LocationLine(instruction.line));
+          printf("%s (%d) : Division by zero\n", LocationFile(ins->line), LocationLine(ins->line));
           exit(1);
         }
         
@@ -1824,7 +1825,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         double a = Pop();
         
         if(b == 0) {
-          printf("%s (%d) : Division by zero\n", LocationFile(instruction.line), LocationLine(instruction.line));
+          printf("%s (%d) : Division by zero\n", LocationFile(ins->line), LocationLine(ins->line));
           exit(1);
         }
         
@@ -1907,16 +1908,37 @@ void VMRun(Instruction* code, int count, char* filename) {
         break;
       }
       case OP_JUMP:
-        ip = instruction.jumpTarget;
+        ip = ins->jumpTarget;
         break;
       case OP_JUMP_IF_FALSE: {
         double condition = Pop();
         
         if(condition == 0) {
-          ip = instruction.jumpTarget;
+          ip = ins->jumpTarget;
         }
         break;
       }
+      case OP_ADD_CONST_SCALAR: {
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
+        v->numbers[0] += ins->numberValue;
+        v->isNone[0] = 0;
+        lastPushedIsNone = 0;
+        break;
+      }
+      case OP_SUB_CONST_SCALAR: {
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
+        v->numbers[0] -= ins->numberValue;
+        v->isNone[0] = 0;
+        lastPushedIsNone = 0;
+        break;
+      }
+      case OP_JMP_IF_VAR_LT_CONST: { Variable* v = ResolveVariable(ins->varIndex, ins->isLocal); if(!(v->numbers[0] < ins->numberValue)) ip = ins->jumpTarget; break; }
+      case OP_JMP_IF_VAR_LE_CONST: { Variable* v = ResolveVariable(ins->varIndex, ins->isLocal); if(!(v->numbers[0] <= ins->numberValue)) ip = ins->jumpTarget; break; }
+      case OP_JMP_IF_VAR_GT_CONST: { Variable* v = ResolveVariable(ins->varIndex, ins->isLocal); if(!(v->numbers[0] > ins->numberValue)) ip = ins->jumpTarget; break; }
+      case OP_JMP_IF_VAR_GE_CONST: { Variable* v = ResolveVariable(ins->varIndex, ins->isLocal); if(!(v->numbers[0] >= ins->numberValue)) ip = ins->jumpTarget; break; }
+      case OP_JMP_IF_VAR_EQ_CONST: { Variable* v = ResolveVariable(ins->varIndex, ins->isLocal); if(!(v->numbers[0] == ins->numberValue)) ip = ins->jumpTarget; break; }
+      case OP_JMP_IF_VAR_NE_CONST: { Variable* v = ResolveVariable(ins->varIndex, ins->isLocal); if(!(v->numbers[0] != ins->numberValue)) ip = ins->jumpTarget; break; }
+
       case OP_POP:
         Pop();
         break;
@@ -1934,10 +1956,10 @@ void VMRun(Instruction* code, int count, char* filename) {
       case OP_PUSH_LAST_NONE_FLAG: {
         // valueType == VAR_STR reads the NONE flag of the top string-value
         // stack slot, used when staging string array arguments.
-        int result = instruction.valueType == VAR_STR ?
+        int result = ins->valueType == VAR_STR ?
           stringValueStackIsNone[stringValueStackTop - 1] : lastPushedIsNone;
         
-        if(instruction.numberValue != 0) {
+        if(ins->numberValue != 0) {
           result = !result;
         }
         
@@ -1946,16 +1968,16 @@ void VMRun(Instruction* code, int count, char* filename) {
       }
       case OP_STR_IS_NONE:
       case OP_STR_IS_NOT_NONE: {
-        Variable* v = ResolveVariable(instruction.varIndex, instruction.isLocal);
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
         int idx = 0;
         
-        if(instruction.destIsArray) {
-          idx = CheckBounds(Pop(), v->arraySize, instruction.line);
+        if(ins->destIsArray) {
+          idx = CheckBounds(Pop(), v->arraySize, ins->line);
         }
         
         int isNone = v->isNone[idx];
         
-        Push((instruction.opcode == OP_STR_IS_NONE ? isNone : !isNone) ? 1 : 0);
+        Push((ins->opcode == OP_STR_IS_NONE ? isNone : !isNone) ? 1 : 0);
         lastPushedIsNone = 0;
         break;
       }
@@ -1974,7 +1996,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         
         int equal = strcmp(lhs, rhs) == 0;
         
-        Push((instruction.opcode == OP_CMP_STR_EQ ? equal : !equal) ? 1 : 0);
+        Push((ins->opcode == OP_CMP_STR_EQ ? equal : !equal) ? 1 : 0);
         lastPushedIsNone = 0;
         break;
       }
@@ -1986,17 +2008,17 @@ void VMRun(Instruction* code, int count, char* filename) {
         stringValueStackTop--;
         int isNone = stringValueStackIsNone[stringValueStackTop];
         
-        Push((instruction.opcode == OP_STR_VALUE_IS_NONE ? isNone : !isNone) ? 1 : 0);
+        Push((ins->opcode == OP_STR_VALUE_IS_NONE ? isNone : !isNone) ? 1 : 0);
         lastPushedIsNone = 0;
         break;
       }
       case OP_CALL:
-        // Whatever the callee's final value-producing instruction sets is the
+        // Whatever the callee's final value-producing (*ins) sets is the
         // NONE status of its return value; don't let a flag from before the
         // call leak through.
         lastPushedIsNone = 0;
-        PushCallFrame(ip, instruction.line);
-        ip = instruction.jumpTarget;
+        PushCallFrame(ip, ins->line);
+        ip = ins->jumpTarget;
         break;
       case OP_RETURN:
         ip = PopCallFrame();
@@ -2009,30 +2031,30 @@ void VMRun(Instruction* code, int count, char* filename) {
         // through returnedArrStack. Whoever consumes it on the caller side
         // is responsible for freeing it.
         if(returnedArrStackTop >= MAX_RETURNED_ARR_STACK) {
-          printf("%s (%d) : Stack overflow: too many nested array returns\n", LocationFile(instruction.line), LocationLine(instruction.line));
+          printf("%s (%d) : Stack overflow: too many nested array returns\n", LocationFile(ins->line), LocationLine(ins->line));
           exit(1);
         }
         
-        Variable* src = ResolveVariable(instruction.varIndex, instruction.isLocal);
+        Variable* src = ResolveVariable(ins->varIndex, ins->isLocal);
         Variable* buffer = calloc(1, sizeof(Variable));
         
         if(buffer == NULL) {
-          FailOutOfMemory(instruction.line);
+          FailOutOfMemory(ins->line);
         }
         
         buffer->type = src->type;
         buffer->arraySize = src->arraySize;
         buffer->strSize = src->strSize;
         
-        if(instruction.opcode == OP_RETURN_ARR) {
-          AllocateNumberStorage(buffer, src->arraySize, instruction.line);
+        if(ins->opcode == OP_RETURN_ARR) {
+          AllocateNumberStorage(buffer, src->arraySize, ins->line);
           
           for(int i = 0; i < src->arraySize; i++) {
             buffer->numbers[i] = src->numbers[i];
             buffer->isNone[i] = src->isNone[i];
           }
         } else {
-          AllocateStringStorage(buffer, src->arraySize, src->strSize, instruction.line);
+          AllocateStringStorage(buffer, src->arraySize, src->strSize, ins->line);
           
           for(int i = 0; i < src->arraySize; i++) {
             strncpy(buffer->strings[i], src->strings[i], src->strSize);
@@ -2052,7 +2074,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         // returned buffer's contents into the destination (which has already
         // been freshly allocated by a preceding OP_DECLARE_*), then free the
         // now-unneeded temporary buffer.
-        Variable* dest = instruction.isLocal ? BindLocalSlot(instruction.varIndex) : &variables[instruction.varIndex];
+        Variable* dest = ins->isLocal ? BindLocalSlot(ins->varIndex) : &variables[ins->varIndex];
         
         returnedArrStackTop--;
         Variable* src = returnedArrStack[returnedArrStackTop];
@@ -2060,7 +2082,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         for(int i = 0; i < dest->arraySize; i++) {
           dest->isNone[i] = src->isNone[i];
           
-          if(instruction.opcode == OP_CAPTURE_RETURNED_ARR) {
+          if(ins->opcode == OP_CAPTURE_RETURNED_ARR) {
             dest->numbers[i] = src->numbers[i];
           } else {
             strncpy(dest->strings[i], src->strings[i], dest->strSize);
@@ -2079,7 +2101,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         returnedArrStackTop--;
         Variable* src = returnedArrStack[returnedArrStackTop];
         
-        int idx = CheckBounds(Pop(), src->arraySize, instruction.line);
+        int idx = CheckBounds(Pop(), src->arraySize, ins->line);
         
         Push(src->numbers[idx]);
         lastPushedIsNone = src->isNone[idx];
@@ -2092,9 +2114,9 @@ void VMRun(Instruction* code, int count, char* filename) {
         returnedArrStackTop--;
         Variable* src = returnedArrStack[returnedArrStackTop];
         
-        int idx = CheckBounds(Pop(), src->arraySize, instruction.line);
+        int idx = CheckBounds(Pop(), src->arraySize, ins->line);
         
-        PushStringValue(src->strings[idx], instruction.line);
+        PushStringValue(src->strings[idx], ins->line);
         stringValueStackIsNone[stringValueStackTop - 1] = src->isNone[idx];
         
         FreeVariableStorage(src);
@@ -2112,15 +2134,15 @@ void VMRun(Instruction* code, int count, char* filename) {
         break;
       }
       case OP_PUSH_STRING_VALUE: {
-        if(instruction.storeNone) {
-          PushStringValue("", instruction.line);
+        if(ins->storeNone) {
+          PushStringValue("", ins->line);
           stringValueStackIsNone[stringValueStackTop - 1] = 1;
         } else {
           int isNone = 0;
           
-          char* value = ResolveStoreSource(instruction, &isNone);
+          char* value = ResolveStoreSource((*ins), &isNone);
           
-          PushStringValue(value, instruction.line);
+          PushStringValue(value, ins->line);
           stringValueStackIsNone[stringValueStackTop - 1] = isNone;
           
           free(value);
@@ -2136,7 +2158,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         // once-evaluated broadcast string across every slot of a string
         // array parameter, without re-evaluating (and possibly re-running
         // a function call) for every element.
-        PushStringValue(stringValueStack[stringValueStackTop - 1], instruction.line);
+        PushStringValue(stringValueStack[stringValueStackTop - 1], ins->line);
         stringValueStackIsNone[stringValueStackTop - 1] = stringValueStackIsNone[stringValueStackTop - 2];
         break;
       }
@@ -2144,19 +2166,19 @@ void VMRun(Instruction* code, int count, char* filename) {
         // Push one specific element of an existing array variable onto the
         // eval stack, used when a caller passes an existing array as an
         // argument (each element is staged this way, in order).
-        Variable* v = ResolveVariable(instruction.varIndex, instruction.isLocal);
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
         
-        Push(v->numbers[instruction.elementIndex]);
-        lastPushedIsNone = v->isNone[instruction.elementIndex];
+        Push(v->numbers[ins->elementIndex]);
+        lastPushedIsNone = v->isNone[ins->elementIndex];
         break;
       }
       case OP_PUSH_STR_ARR_ELEMENT_TO_STAGE: {
         // Same as above, for a string array's element, staged onto the
         // string-value stack instead.
-        Variable* v = ResolveVariable(instruction.varIndex, instruction.isLocal);
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
         
-        PushStringValue(v->strings[instruction.elementIndex], instruction.line);
-        stringValueStackIsNone[stringValueStackTop - 1] = v->isNone[instruction.elementIndex];
+        PushStringValue(v->strings[ins->elementIndex], ins->line);
+        stringValueStackIsNone[stringValueStackTop - 1] = v->isNone[ins->elementIndex];
         break;
       }
       case OP_PRINT_STRING_VALUE: {
@@ -2170,10 +2192,10 @@ void VMRun(Instruction* code, int count, char* filename) {
         break;
       }
       case OP_INPUT_STR: {
-        if(instruction.hasPrompt) {
+        if(ins->hasPrompt) {
           int promptIsNone = 0;
           
-          char* prompt = ResolveStoreSource(instruction, &promptIsNone);
+          char* prompt = ResolveStoreSource((*ins), &promptIsNone);
           
           // No trailing newline on purpose, so the person types right after
           // the prompt on the same line, same feel as most other languages'
@@ -2191,12 +2213,12 @@ void VMRun(Instruction* code, int count, char* filename) {
         
         if(line == NULL) {
           // EOF or a read error: nothing meaningful was entered
-          PushStringValue("", instruction.line);
+          PushStringValue("", ins->line);
           stringValueStackIsNone[stringValueStackTop - 1] = 1;
         } else {
           line[strcspn(line, "\r\n")] = '\0';
           
-          PushStringValue(line, instruction.line);
+          PushStringValue(line, ins->line);
           stringValueStackIsNone[stringValueStackTop - 1] = 0;
         }
         
@@ -2205,7 +2227,7 @@ void VMRun(Instruction* code, int count, char* filename) {
       }
       case OP_FORMAT_ARG_BEGIN: {
         if(formatArgListTop >= MAX_FORMAT_NESTING) {
-          printf("%s (%d) : Stack overflow: too many nested format() calls\n", LocationFile(instruction.line), LocationLine(instruction.line));
+          printf("%s (%d) : Stack overflow: too many nested format() calls\n", LocationFile(ins->line), LocationLine(ins->line));
           exit(1);
         }
         
@@ -2213,18 +2235,18 @@ void VMRun(Instruction* code, int count, char* filename) {
         break;
       }
       case OP_FORMAT_ARG: {
-        if(instruction.valueType == VAR_STR) {
+        if(ins->valueType == VAR_STR) {
           stringValueStackTop--;
           
           PushFormatArg(VAR_STR, 0, stringValueStackIsNone[stringValueStackTop], stringValueStack[stringValueStackTop]);
         } else {
           double value = Pop();
-          int isNone = instruction.propagateNone ? lastPushedIsNone : 0;
-          VarType argType = instruction.valueType;
+          int isNone = ins->propagateNone ? lastPushedIsNone : 0;
+          VarType argType = ins->valueType;
           
           // Math on dictionary numbers is a float, but a whole result is
           // given on as the int it most likely is
-          if(instruction.dictOp == 1 && argType == VAR_FLOAT && value == floor(value) && value >= -2147483648.0 && value <= 2147483647.0) {
+          if(ins->dictOp == 1 && argType == VAR_FLOAT && value == floor(value) && value >= -2147483648.0 && value <= 2147483647.0) {
             argType = VAR_INT;
           }
           
@@ -2234,16 +2256,16 @@ void VMRun(Instruction* code, int count, char* filename) {
       }
       case OP_FORMAT_STRING: {
         int fmtIsNone = 0;
-        char* fmt = ResolveStoreSource(instruction, &fmtIsNone);
+        char* fmt = ResolveStoreSource((*ins), &fmtIsNone);
         
         FormatArgList* list = &formatArgListStack[formatArgListTop - 1];
         
-        char* result = fmtIsNone ? DupString("NONE") : BuildFormattedString(fmt, list, instruction.line);
+        char* result = fmtIsNone ? DupString("NONE") : BuildFormattedString(fmt, list, ins->line);
         
         FreeFormatArgList(list);
         formatArgListTop--;
         
-        PushStringValue(result, instruction.line);
+        PushStringValue(result, ins->line);
         stringValueStackIsNone[stringValueStackTop - 1] = 0;
         
         free(fmt);
@@ -2253,35 +2275,35 @@ void VMRun(Instruction* code, int count, char* filename) {
       case OP_CALL_BUILTIN: {
         FormatArgList* list = &formatArgListStack[formatArgListTop - 1];
         
-        RunBuiltin(instruction.builtinId, list, instruction.line);
+        RunBuiltin(ins->builtinId, list, ins->line);
         
         FreeFormatArgList(list);
         formatArgListTop--;
         break;
       }
       case OP_DECLARE_DICT: {
-        Variable* v = instruction.isLocal ? BindLocalSlot(instruction.varIndex) : &variables[instruction.varIndex];
+        Variable* v = ins->isLocal ? BindLocalSlot(ins->varIndex) : &variables[ins->varIndex];
         
         FreeVariableStorage(v);
         
-        strncpy(v->name, instruction.text, TOKEN_MAX_LEN - 1);
+        strncpy(v->name, ins->text, TOKEN_MAX_LEN - 1);
         v->name[TOKEN_MAX_LEN - 1] = '\0';
         
-        int size = instruction.isArray ? instruction.arraySize : 1;
+        int size = ins->isArray ? ins->arraySize : 1;
         
         v->type = VAR_DICT;
-        v->isArray = instruction.isArray;
+        v->isArray = ins->isArray;
         v->arraySize = size;
         
         // A function parameter: the dictionary the caller passed (a copy it
         // made, on the reference stack) becomes this variable
-        if(instruction.sourceFromArgStack) {
+        if(ins->sourceFromArgStack) {
           DictRef* passed = &dictRefStack[--dictRefTop];
           
           v->dicts = calloc(1, sizeof(Dict*));
           
           if(v->dicts == NULL) {
-            FailOutOfMemory(instruction.line);
+            FailOutOfMemory(ins->line);
           }
           
           v->dicts[0] = passed->owned ? passed->dict : DictClone(passed->dict);
@@ -2290,12 +2312,12 @@ void VMRun(Instruction* code, int count, char* filename) {
           break;
         }
         
-        CheckAllocationSize(size, sizeof(Dict*) + sizeof(Dict), instruction.line);
+        CheckAllocationSize(size, sizeof(Dict*) + sizeof(Dict), ins->line);
         
         v->dicts = calloc(size, sizeof(Dict*));
         
         if(v->dicts == NULL) {
-          printf("%s (%d) : Failed to allocate array of size %d\n", LocationFile(instruction.line), LocationLine(instruction.line), size);
+          printf("%s (%d) : Failed to allocate array of size %d\n", LocationFile(ins->line), LocationLine(ins->line), size);
           exit(1);
         }
         
@@ -2308,18 +2330,18 @@ void VMRun(Instruction* code, int count, char* filename) {
       }
       case OP_DICT_SET_NUM: {
         double value = Pop();
-        int valueIsNone = instruction.propagateNone && lastPushedIsNone;
-        const char* key = ResolveDictKey(&instruction);
+        int valueIsNone = ins->propagateNone && lastPushedIsNone;
+        const char* key = ResolveDictKey(&(*ins));
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
+        Dict* dict = ResolveDict(&(*ins), &name);
         
         if(valueIsNone) {
           DictSetNone(dict, key);
-        } else if(instruction.valueType == VAR_BOOL) {
+        } else if(ins->valueType == VAR_BOOL) {
           DictSetNumber(dict, key, VAR_BOOL, value != 0 ? 1 : 0);
-        } else if(instruction.valueType == VAR_INT) {
+        } else if(ins->valueType == VAR_INT) {
           DictSetNumber(dict, key, VAR_INT, value);
-        } else if(instruction.dictOp == 1 && value == floor(value) && value >= -2147483648.0 && value <= 2147483647.0) {
+        } else if(ins->dictOp == 1 && value == floor(value) && value >= -2147483648.0 && value <= 2147483647.0) {
           // Math on dictionary numbers: a whole result is stored as an int
           DictSetNumber(dict, key, VAR_INT, value);
         } else {
@@ -2332,9 +2354,9 @@ void VMRun(Instruction* code, int count, char* filename) {
         
         int valueIsNone = stringValueStackIsNone[stringValueStackTop];
         char* value = stringValueStack[stringValueStackTop];
-        const char* key = ResolveDictKey(&instruction);
+        const char* key = ResolveDictKey(&(*ins));
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
+        Dict* dict = ResolveDict(&(*ins), &name);
         
         if(valueIsNone) {
           DictSetNone(dict, key);
@@ -2344,40 +2366,40 @@ void VMRun(Instruction* code, int count, char* filename) {
         break;
       }
       case OP_DICT_SET_NONE: {
-        const char* key = ResolveDictKey(&instruction);
+        const char* key = ResolveDictKey(&(*ins));
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
+        Dict* dict = ResolveDict(&(*ins), &name);
         
         DictSetNone(dict, key);
         break;
       }
       case OP_DICT_SET_NEWDICT: {
-        const char* key = ResolveDictKey(&instruction);
+        const char* key = ResolveDictKey(&(*ins));
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
+        Dict* dict = ResolveDict(&(*ins), &name);
         
-        SetDictChildOrFail(&instruction, dict, key, DictCreate());
+        SetDictChildOrFail(&(*ins), dict, key, DictCreate());
         break;
       }
       case OP_DICT_GET_NUM:
       case OP_DICT_GET_STR: {
-        const char* key = ResolveDictKey(&instruction);
+        const char* key = ResolveDictKey(&(*ins));
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
-        DictEntry* entry = RequireDictEntry(&instruction, dict, name, key);
+        Dict* dict = ResolveDict(&(*ins), &name);
+        DictEntry* entry = RequireDictEntry(&(*ins), dict, name, key);
         
-        if(instruction.opcode == OP_DICT_GET_STR) {
+        if(ins->opcode == OP_DICT_GET_STR) {
           if(entry->type == VAR_NONE) {
-            PushStringValue("", instruction.line);
+            PushStringValue("", ins->line);
             stringValueStackIsNone[stringValueStackTop - 1] = 1;
             break;
           }
           
           if(entry->type != VAR_STR) {
-            DictTypeError(&instruction, key, name, entry, "not a str");
+            DictTypeError(&(*ins), key, name, entry, "not a str");
           }
           
-          PushStringValue(entry->string, instruction.line);
+          PushStringValue(entry->string, ins->line);
           stringValueStackIsNone[stringValueStackTop - 1] = 0;
           break;
         }
@@ -2388,13 +2410,13 @@ void VMRun(Instruction* code, int count, char* filename) {
           break;
         }
         
-        if(instruction.valueType == VAR_BOOL) {
+        if(ins->valueType == VAR_BOOL) {
           if(entry->type == VAR_BOOL) {
             Push(entry->number);
-          } else if((entry->type == VAR_INT || entry->type == VAR_FLOAT) && instruction.dictOp == 1) {
+          } else if((entry->type == VAR_INT || entry->type == VAR_FLOAT) && ins->dictOp == 1) {
             Push(entry->number != 0 ? 1 : 0);
           } else {
-            DictTypeError(&instruction, key, name, entry, "not a bool");
+            DictTypeError(&(*ins), key, name, entry, "not a bool");
           }
           
           lastPushedIsNone = 0;
@@ -2402,17 +2424,17 @@ void VMRun(Instruction* code, int count, char* filename) {
         }
         
         if(entry->type != VAR_INT && entry->type != VAR_FLOAT) {
-          DictTypeError(&instruction, key, name, entry, "not a number");
+          DictTypeError(&(*ins), key, name, entry, "not a number");
         }
         
-        if(instruction.valueType == VAR_INT) {
+        if(ins->valueType == VAR_INT) {
           if(entry->type == VAR_FLOAT && entry->number != floor(entry->number)) {
-            printf("%s (%d) : Key \"%s\" of dictionary '%s' holds the float %g, which is not a whole number\n", LocationFile(instruction.line), LocationLine(instruction.line), key, name, entry->number);
+            printf("%s (%d) : Key \"%s\" of dictionary '%s' holds the float %g, which is not a whole number\n", LocationFile(ins->line), LocationLine(ins->line), key, name, entry->number);
             exit(1);
           }
           
           if(entry->number < -2147483648.0 || entry->number > 2147483647.0) {
-            printf("%s (%d) : Key \"%s\" of dictionary '%s' holds %g, which does not fit in an int\n", LocationFile(instruction.line), LocationLine(instruction.line), key, name, entry->number);
+            printf("%s (%d) : Key \"%s\" of dictionary '%s' holds %g, which does not fit in an int\n", LocationFile(ins->line), LocationLine(ins->line), key, name, entry->number);
             exit(1);
           }
         }
@@ -2422,32 +2444,32 @@ void VMRun(Instruction* code, int count, char* filename) {
         break;
       }
       case OP_DICT_IS_NONE: {
-        const char* key = ResolveDictKey(&instruction);
+        const char* key = ResolveDictKey(&(*ins));
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
-        DictEntry* entry = RequireDictEntry(&instruction, dict, name, key);
+        Dict* dict = ResolveDict(&(*ins), &name);
+        DictEntry* entry = RequireDictEntry(&(*ins), dict, name, key);
         int isNone = entry->type == VAR_NONE;
         
-        Push((instruction.dictOp == 0 ? isNone : !isNone) ? 1 : 0);
+        Push((ins->dictOp == 0 ? isNone : !isNone) ? 1 : 0);
         lastPushedIsNone = 0;
         break;
       }
       case OP_DICT_UPDATE: {
         double amount = Pop();
-        const char* key = ResolveDictKey(&instruction);
+        const char* key = ResolveDictKey(&(*ins));
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
-        DictEntry* entry = RequireDictEntry(&instruction, dict, name, key);
+        Dict* dict = ResolveDict(&(*ins), &name);
+        DictEntry* entry = RequireDictEntry(&(*ins), dict, name, key);
         
         if(entry->type != VAR_INT && entry->type != VAR_FLOAT) {
-          printf("%s (%d) : Key \"%s\" of dictionary '%s' holds %s, so + and - cannot be used on it\n", LocationFile(instruction.line), LocationLine(instruction.line), key, name, DictTypeNameWithArticle(entry->type));
+          printf("%s (%d) : Key \"%s\" of dictionary '%s' holds %s, so + and - cannot be used on it\n", LocationFile(ins->line), LocationLine(ins->line), key, name, DictTypeNameWithArticle(entry->type));
           exit(1);
         }
         
-        entry->number = (instruction.dictOp & 1) == 0 ? entry->number + amount : entry->number - amount;
+        entry->number = (ins->dictOp & 1) == 0 ? entry->number + amount : entry->number - amount;
         
-        int amountIsInt = instruction.valueType == VAR_INT ||
-                          ((instruction.dictOp & 2) && amount == floor(amount));
+        int amountIsInt = ins->valueType == VAR_INT ||
+                          ((ins->dictOp & 2) && amount == floor(amount));
         
         if(entry->type == VAR_INT && !amountIsInt) {
           entry->type = VAR_FLOAT;
@@ -2456,14 +2478,14 @@ void VMRun(Instruction* code, int count, char* filename) {
       }
       case OP_DICT_PRINT_VALUE:
       case OP_DICT_FORMAT_ARG: {
-        const char* key = ResolveDictKey(&instruction);
+        const char* key = ResolveDictKey(&(*ins));
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
-        DictEntry* entry = RequireDictEntry(&instruction, dict, name, key);
+        Dict* dict = ResolveDict(&(*ins), &name);
+        DictEntry* entry = RequireDictEntry(&(*ins), dict, name, key);
         
-        if(instruction.opcode == OP_DICT_FORMAT_ARG) {
+        if(ins->opcode == OP_DICT_FORMAT_ARG) {
           if(entry->type == VAR_DICT) {
-            DictTypeError(&instruction, key, name, entry, "which format() cannot use");
+            DictTypeError(&(*ins), key, name, entry, "which format() cannot use");
           }
           
           PushFormatArg(entry->type, entry->number, 0, entry->type == VAR_STR ? entry->string : NULL);
@@ -2486,7 +2508,7 @@ void VMRun(Instruction* code, int count, char* filename) {
       }
       case OP_DICT_PRINT_ALL: {
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
+        Dict* dict = ResolveDict(&(*ins), &name);
         
         WriteDictText(dict);
         printf("\n");
@@ -2494,20 +2516,20 @@ void VMRun(Instruction* code, int count, char* filename) {
       }
       case OP_DICT_REF_ARG: {
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
+        Dict* dict = ResolveDict(&(*ins), &name);
         
         PushFormatArg(VAR_DICT, 0, 0, NULL);
         formatArgListStack[formatArgListTop - 1].args[formatArgListStack[formatArgListTop - 1].count - 1].dict = dict;
         break;
       }
       case OP_DICT_GET_DYN: {
-        const char* key = ResolveDictKey(&instruction);
+        const char* key = ResolveDictKey(&(*ins));
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
-        DictEntry* entry = RequireDictEntry(&instruction, dict, name, key);
+        Dict* dict = ResolveDict(&(*ins), &name);
+        DictEntry* entry = RequireDictEntry(&(*ins), dict, name, key);
         
         if(dynStackTop >= MAX_DYN_STACK) {
-          printf("%s (%d) : Stack overflow: expression nesting too deep\n", LocationFile(instruction.line), LocationLine(instruction.line));
+          printf("%s (%d) : Stack overflow: expression nesting too deep\n", LocationFile(ins->line), LocationLine(ins->line));
           exit(1);
         }
         
@@ -2520,16 +2542,16 @@ void VMRun(Instruction* code, int count, char* filename) {
       }
       case OP_DICT_SET_DYN: {
         DynValue value = dynStack[--dynStackTop];
-        const char* key = ResolveDictKey(&instruction);
+        const char* key = ResolveDictKey(&(*ins));
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
+        Dict* dict = ResolveDict(&(*ins), &name);
         
         if(value.type == VAR_STR) {
           DictSetString(dict, key, value.string);
         } else if(value.type == VAR_NONE) {
           DictSetNone(dict, key);
         } else if(value.type == VAR_DICT) {
-          SetDictChildOrFail(&instruction, dict, key, value.dict);
+          SetDictChildOrFail(&(*ins), dict, key, value.dict);
           value.dict = NULL;
         } else {
           DictSetNumber(dict, key, value.type, value.number);
@@ -2543,7 +2565,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         DynValue rhs = dynStack[--dynStackTop];
         DynValue lhs = dynStack[--dynStackTop];
         int result = 0;
-        int op = instruction.dictOp;
+        int op = ins->dictOp;
         
         // The kinds of value that can be compared with each other: text,
         // numbers (int and float), bools, NONE
@@ -2551,13 +2573,13 @@ void VMRun(Instruction* code, int count, char* filename) {
         int rhsKind = rhs.type == VAR_FLOAT ? VAR_INT : rhs.type;
         
         if(lhs.type == VAR_DICT || rhs.type == VAR_DICT) {
-          printf("%s (%d) : Dictionaries cannot be compared\n", LocationFile(instruction.line), LocationLine(instruction.line));
+          printf("%s (%d) : Dictionaries cannot be compared\n", LocationFile(ins->line), LocationLine(ins->line));
           exit(1);
         }
         
         if(lhsKind == VAR_NONE || rhsKind == VAR_NONE) {
           if(op > 1) {
-            printf("%s (%d) : NONE can only be compared with == or !=\n", LocationFile(instruction.line), LocationLine(instruction.line));
+            printf("%s (%d) : NONE can only be compared with == or !=\n", LocationFile(ins->line), LocationLine(ins->line));
             exit(1);
           }
           
@@ -2567,11 +2589,11 @@ void VMRun(Instruction* code, int count, char* filename) {
             result = !result;
           }
         } else if(lhsKind != rhsKind) {
-          printf("%s (%d) : Cannot compare %s with %s\n", LocationFile(instruction.line), LocationLine(instruction.line), DictTypeNameWithArticle(lhs.type), DictTypeNameWithArticle(rhs.type));
+          printf("%s (%d) : Cannot compare %s with %s\n", LocationFile(ins->line), LocationLine(ins->line), DictTypeNameWithArticle(lhs.type), DictTypeNameWithArticle(rhs.type));
           exit(1);
         } else if(lhs.type == VAR_STR) {
           if(op > 1) {
-            printf("%s (%d) : Strings can only be compared with == or !=\n", LocationFile(instruction.line), LocationLine(instruction.line));
+            printf("%s (%d) : Strings can only be compared with == or !=\n", LocationFile(ins->line), LocationLine(ins->line));
             exit(1);
           }
           
@@ -2602,35 +2624,35 @@ void VMRun(Instruction* code, int count, char* filename) {
         break;
       }
       case OP_DICT_REF_VAR: {
-        Variable* v = ResolveVariable(instruction.varIndex, instruction.isLocal);
+        Variable* v = ResolveVariable(ins->varIndex, ins->isLocal);
         int index = 0;
         
-        if(instruction.destIsArray) {
-          index = CheckBounds(Pop(), v->arraySize, instruction.line);
+        if(ins->destIsArray) {
+          index = CheckBounds(Pop(), v->arraySize, ins->line);
         }
         
-        DictRefPush(v->dicts[index], 0, v->name, instruction.line);
+        DictRefPush(v->dicts[index], 0, v->name, ins->line);
         break;
       }
       case OP_DICT_REF_CHILD: {
-        const char* key = ResolveDictKey(&instruction);
+        const char* key = ResolveDictKey(&(*ins));
         const char* parentNameText;
-        Dict* parentDict = ResolveDict(&instruction, &parentNameText);
+        Dict* parentDict = ResolveDict(&(*ins), &parentNameText);
         char parentName[96];
         
         snprintf(parentName, sizeof(parentName), "%s", parentNameText);
         
-        DictEntry* entry = RequireDictEntry(&instruction, parentDict, parentName, key);
+        DictEntry* entry = RequireDictEntry(&(*ins), parentDict, parentName, key);
         
         if(entry->type != VAR_DICT) {
-          DictTypeError(&instruction, key, parentName, entry, "not a dictionary");
+          DictTypeError(&(*ins), key, parentName, entry, "not a dictionary");
         }
         
         char childName[512];
         
         snprintf(childName, sizeof(childName), "%s[\"%s\"]", parentName, key);
         
-        DictRefPush(entry->child, 0, childName, instruction.line);
+        DictRefPush(entry->child, 0, childName, ins->line);
         break;
       }
       case OP_DICT_SET_COPY: {
@@ -2643,34 +2665,34 @@ void VMRun(Instruction* code, int count, char* filename) {
           pendingDictFree = NULL;
         }
         
-        const char* key = ResolveDictKey(&instruction);
+        const char* key = ResolveDictKey(&(*ins));
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
+        Dict* dict = ResolveDict(&(*ins), &name);
         
         // The copy is made before the key is replaced: the source can be the
         // entry that is about to be overwritten
-        SetDictChildOrFail(&instruction, dict, key, sourceOwned ? source : DictClone(source));
+        SetDictChildOrFail(&(*ins), dict, key, sourceOwned ? source : DictClone(source));
         break;
       }
       case OP_DICT_LEN_ENTRY: {
-        const char* key = ResolveDictKey(&instruction);
+        const char* key = ResolveDictKey(&(*ins));
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
-        DictEntry* entry = RequireDictEntry(&instruction, dict, name, key);
+        Dict* dict = ResolveDict(&(*ins), &name);
+        DictEntry* entry = RequireDictEntry(&(*ins), dict, name, key);
         
         if(entry->type == VAR_STR) {
           Push((double) strlen(entry->string));
         } else if(entry->type == VAR_DICT) {
           Push((double) entry->child->count);
         } else {
-          DictTypeError(&instruction, key, name, entry, "not a str or a dict, so len() cannot be used on it");
+          DictTypeError(&(*ins), key, name, entry, "not a str or a dict, so len() cannot be used on it");
         }
         
         lastPushedIsNone = 0;
         break;
       }
       case OP_DICT_REF_NEW: {
-        DictRefPush(DictCreate(), 1, "dictionary", instruction.line);
+        DictRefPush(DictCreate(), 1, "dictionary", ins->line);
         break;
       }
       case OP_DICT_REF_CLONE: {
@@ -2708,7 +2730,7 @@ void VMRun(Instruction* code, int count, char* filename) {
       }
       case OP_DICT_CLEAR: {
         const char* name;
-        Dict* dict = ResolveDict(&instruction, &name);
+        Dict* dict = ResolveDict(&(*ins), &name);
         
         DictClear(dict);
         break;
@@ -2719,12 +2741,12 @@ void VMRun(Instruction* code, int count, char* filename) {
         
         if(!wasNone) {
           if(value != floor(value)) {
-            printf("%s (%d) : The value %g is not a whole number, so it cannot be used as an int\n", LocationFile(instruction.line), LocationLine(instruction.line), value);
+            printf("%s (%d) : The value %g is not a whole number, so it cannot be used as an int\n", LocationFile(ins->line), LocationLine(ins->line), value);
             exit(1);
           }
           
           if(value < -2147483648.0 || value > 2147483647.0) {
-            printf("%s (%d) : The value %g does not fit in an int\n", LocationFile(instruction.line), LocationLine(instruction.line), value);
+            printf("%s (%d) : The value %g does not fit in an int\n", LocationFile(ins->line), LocationLine(ins->line), value);
             exit(1);
           }
         }
@@ -2735,7 +2757,7 @@ void VMRun(Instruction* code, int count, char* filename) {
       }
       case OP_CALL_NATIVE: {
         FormatArgList* list = &formatArgListStack[formatArgListTop - 1];
-        const PluginNative* native = PluginNativeAt(instruction.nativeIndex);
+        const PluginNative* native = PluginNativeAt(ins->nativeIndex);
         
         int argCount = list->count > 0 ? list->count : 1;
         
@@ -2745,7 +2767,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         char** argStrings = calloc((size_t) argCount, sizeof(char*));
         
         if(argTypes == NULL || argNumbers == NULL || argIsNone == NULL || argStrings == NULL) {
-          FailOutOfMemory(instruction.line);
+          FailOutOfMemory(ins->line);
         }
         
         for(int i = 0; i < list->count; i++) {
@@ -2758,9 +2780,9 @@ void VMRun(Instruction* code, int count, char* filename) {
         PluginResult nativeResult;
         char nativeError[1024];
         
-        if(!PluginCallNative(instruction.nativeIndex, argTypes, argNumbers, argIsNone, argStrings, &nativeResult, nativeError, sizeof(nativeError))) {
+        if(!PluginCallNative(ins->nativeIndex, argTypes, argNumbers, argIsNone, argStrings, &nativeResult, nativeError, sizeof(nativeError))) {
           fflush(stdout);
-          printf("%s (%d) : %s\n", LocationFile(instruction.line), LocationLine(instruction.line), nativeError);
+          printf("%s (%d) : %s\n", LocationFile(ins->line), LocationLine(ins->line), nativeError);
           exit(1);
         }
         
@@ -2774,7 +2796,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         
         if(native->hasReturn) {
           if(native->returnType == VAR_STR) {
-            PushStringValue(nativeResult.string != NULL ? nativeResult.string : "", instruction.line);
+            PushStringValue(nativeResult.string != NULL ? nativeResult.string : "", ins->line);
             stringValueStackIsNone[stringValueStackTop - 1] = nativeResult.isNone;
           } else {
             Push(nativeResult.isNone ? 0 : nativeResult.number);
@@ -2787,7 +2809,7 @@ void VMRun(Instruction* code, int count, char* filename) {
       }
       case OP_SCAN_STRING: {
         int fmtIsNone = 0;
-        char* fmt = ResolveStoreSource(instruction, &fmtIsNone);
+        char* fmt = ResolveStoreSource((*ins), &fmtIsNone);
         
         char* line = ReadLine(stdin);
         int gotLine = line != NULL;
@@ -2800,7 +2822,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         char** tokens = TokenizeWhitespace(gotLine ? line : "", &tokenCount);
         
         AssignScannedTokens(tokens, tokenCount, fmtIsNone ? NULL : fmt,
-          instruction.scanVarIndex, instruction.scanVarIsLocal, instruction.scanVarCount);
+          ins->scanVarIndex, ins->scanVarIsLocal, ins->scanVarCount);
         
         FreeTokens(tokens, tokenCount);
         free(line);
@@ -2809,22 +2831,22 @@ void VMRun(Instruction* code, int count, char* filename) {
       }
       case OP_SSCANF: {
         int srcIsNone = 0;
-        char* src = ResolveStoreSource(instruction, &srcIsNone);
+        char* src = ResolveStoreSource((*ins), &srcIsNone);
         
-        RunSscanf(instruction.scanFormat, srcIsNone ? "" : src,
-          instruction.scanVarIndex, instruction.scanVarIsLocal, instruction.scanVarCount);
+        RunSscanf(ins->scanFormat, srcIsNone ? "" : src,
+          ins->scanVarIndex, ins->scanVarIsLocal, ins->scanVarCount);
         
         free(src);
         break;
       }
       case OP_SPLIT: {
         int srcIsNone = 0;
-        char* src = ResolveStoreSource(instruction, &srcIsNone);
+        char* src = ResolveStoreSource((*ins), &srcIsNone);
         
         int tokenCount = 0;
         char** tokens = TokenizeWhitespace(srcIsNone ? "" : src, &tokenCount);
         
-        AssignSplitTokens(tokens, tokenCount, instruction.scanVarIndex, instruction.scanVarIsLocal, instruction.scanVarCount);
+        AssignSplitTokens(tokens, tokenCount, ins->scanVarIndex, ins->scanVarIsLocal, ins->scanVarCount);
         
         FreeTokens(tokens, tokenCount);
         free(src);
