@@ -1,0 +1,6 @@
+function transform(var int n) =
+  return (n * 3 + 7) / 2;
+var int total = 0;
+for(var int i = 0; i < 10000; i++) =
+  total += transform(i);
+print total;

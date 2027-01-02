@@ -1,0 +1,5 @@
+var int total = 0;
+for(var int i = 0; i < 5000; i++) =
+  var str[16] rendered = str(i);
+  total += int(rendered);
+print total;

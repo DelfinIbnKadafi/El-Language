@@ -1,0 +1,7 @@
+var int values[1000];
+for(var int i = 0; i < 1000; i++) =
+  values[i] = i * 3 + 1;
+var int total = 0;
+for(var int j = 0; j < 1000; j++) =
+  total += values[j];
+print total;
