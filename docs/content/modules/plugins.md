@@ -46,7 +46,7 @@ The `plugins` field of `library.json` is a list of plugin files, written as path
 - A plugin file is loaded only once, repeating `library` does nothing.
 - A plugin cannot take a name that is already used by a function, a keyword, or a built-in function. Plugin authors give their functions a prefix (`mysql_connect`, `hash_crc32`) to avoid clashes between libraries.
 - An `int` is a 32 bit number. A plugin that returns an `int` outside that range stops the program with a runtime error.
-- A plugin function runs to the end before the program continues. Plugin functions cannot call El functions, and take no arrays.
+- A plugin function runs to the end before the program continues. Plugin functions cannot call El functions, and take no arrays (v2 supports `dict` arguments/return values).
 - When the program ends, in any way (end of the file, `exit`, or an error), the plugins are told so they can close what they opened.
 
 ## Installing a Library With Plugins
