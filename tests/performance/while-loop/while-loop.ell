@@ -1,0 +1,8 @@
+var int i = 0;
+var int total = 0;
+while(i < 300000) =
+  total += 3;
+  if(total >= 1000003) =
+    total -= 1000003;
+  i++;
+print total;

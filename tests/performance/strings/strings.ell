@@ -1,0 +1,6 @@
+var str[32] raw = "  El workload  ";
+var int total = 0;
+for(var int i = 0; i < 5000; i++) =
+  var str[32] normalized = upper(trim(raw));
+  total += len(normalized);
+print total;
