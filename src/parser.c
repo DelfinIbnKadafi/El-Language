@@ -6528,7 +6528,7 @@ void CheckLibraryTextField(int line, char* libraryName, JsonValue* root, char* f
 // of a built-in function), so a plugin cannot take it
 int IsReservedFunctionName(char* name) {
   static char* words[] = {
-    "NONE", "and", "bool", "else", "exit", "false", "float", "for", "format",
+    "NONE", "and", "bool", "dict", "else", "exit", "false", "float", "for", "format",
     "function", "if", "input", "int", "library", "module", "not", "or",
     "print", "return", "str", "true", "var", "while", "sscanf", "split"
   };
