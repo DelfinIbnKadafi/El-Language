@@ -1058,6 +1058,16 @@ FunctionCallResult ParseFunctionCallArgs(int funcIndex, Token nameToken) {
         clone.line = nameToken.line;
         
         EmitInstruction(clone);
+        
+        if(func->isNative) {
+          // Native dict args are collected through the format-arg list like
+          // other native args, but the value comes from the dict-ref stack.
+          Instruction argInstr = {0};
+          argInstr.opcode = OP_DICT_REF_ARG;
+          argInstr.viaRef = 1;
+          argInstr.line = nameToken.line;
+          EmitInstruction(argInstr);
+        }
       } else if(paramType == VAR_STR) {
         StringResult value = ParseStringValue(token);
         
@@ -1098,7 +1108,7 @@ FunctionCallResult ParseFunctionCallArgs(int funcIndex, Token nameToken) {
         token = value.next;
       }
       
-      if(func->isNative) {
+      if(func->isNative && paramType != VAR_DICT) {
         int valueEnd = bytecodeCount;
         int isBare = paramType != VAR_STR && valueEnd > valueStart &&
           (bytecode[valueEnd - 1].opcode == OP_PUSH_VAR || bytecode[valueEnd - 1].opcode == OP_PUSH_ARR ||
