@@ -5,6 +5,7 @@
 #include <ctype.h>
 #include <limits.h>
 #include "plugin.h"
+#include "dict.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -58,11 +59,13 @@ struct ELCall {
   const double* numbers;
   const int* isNone;
   char* const* strings;
+  Dict** dicts;
   
   int returned;
   int retIsNone;
   double retNumber;
   char* retString;
+  Dict* retDict;
   
   int failed;
   char error[PLUGIN_ERROR_SIZE];
@@ -220,7 +223,7 @@ static void UnloadAllPlugins(void) {
   }
 }
 
-// Read a type name (int, float, bool, str) from a signature
+// Read a type name (int, float, bool, str, dict) from a signature
 static int ParseSignatureType(const char** cursor, VarType* type) {
   const char* p = *cursor;
   
@@ -229,10 +232,10 @@ static int ParseSignatureType(const char** cursor, VarType* type) {
   }
   
   static const struct { const char* word; VarType type; } words[] = {
-    {"int", VAR_INT}, {"float", VAR_FLOAT}, {"bool", VAR_BOOL}, {"str", VAR_STR}
+    {"int", VAR_INT}, {"float", VAR_FLOAT}, {"bool", VAR_BOOL}, {"str", VAR_STR}, {"dict", VAR_DICT}
   };
   
-  for(int i = 0; i < 4; i++) {
+  for(int i = 0; i < 5; i++) {
     size_t length = strlen(words[i].word);
     
     if(strncmp(p, words[i].word, length) == 0 && !isalnum((unsigned char) p[length]) && p[length] != '_') {
@@ -304,7 +307,7 @@ static int RegisterNative(const char* signature, ELNative function) {
       VarType type;
       
       if(!ParseSignatureType(&p, &type)) {
-        snprintf(registerError, sizeof(registerError), "Invalid native signature \"%s\" (expected int, float, bool or str)", signature);
+        snprintf(registerError, sizeof(registerError), "Invalid native signature \"%s\" (expected int, float, bool, str or dict)", signature);
         registerFailed = 1;
         free(native.paramTypes);
         return 0;
@@ -403,7 +406,6 @@ static int RegisterNative(const char* signature, ELNative function) {
   natives[nativeCount++] = native;
   return 1;
 }
-
 // Failing call: keep the first error only
 static void CallFail(ELCall* call, const char* format, ...) {
   if(call->failed) {
@@ -437,14 +439,34 @@ static int IsNone(ELCall* call, int index) {
   return CheckIndex(call, index) ? call->isNone[index] : 0;
 }
 
+static ELType ArgTypeOf(VarType type) {
+  switch(type) {
+    case VAR_INT: return EL_TYPE_INT;
+    case VAR_FLOAT: return EL_TYPE_FLOAT;
+    case VAR_BOOL: return EL_TYPE_BOOL;
+    case VAR_STR: return EL_TYPE_STR;
+    case VAR_DICT: return EL_TYPE_DICT;
+    case VAR_NONE: return EL_TYPE_NONE;
+    default: return EL_TYPE_NONE;
+  }
+}
+
+static ELType ArgType(ELCall* call, int index) {
+  if(!CheckIndex(call, index)) {
+    return EL_TYPE_NONE;
+  }
+  
+  return ArgTypeOf(call->types[index]);
+}
+
 // True if argument 'index' is a number (int, float or bool)
 static int CheckNumberArg(ELCall* call, int index) {
   if(!CheckIndex(call, index)) {
     return 0;
   }
   
-  if(call->types[index] == VAR_STR) {
-    CallFail(call, "Plugin function '%s': argument %d is a str, not a number", call->native->name, index);
+  if(call->types[index] == VAR_STR || call->types[index] == VAR_DICT) {
+    CallFail(call, "Plugin function '%s': argument %d is %s, not a number", call->native->name, index, DictTypeNameWithArticle(call->types[index]));
     return 0;
   }
   
@@ -481,7 +503,7 @@ static const char* GetStr(ELCall* call, int index) {
   }
   
   if(call->types[index] != VAR_STR) {
-    CallFail(call, "Plugin function '%s': argument %d is not a str", call->native->name, index);
+    CallFail(call, "Plugin function '%s': argument %d is %s, not a str", call->native->name, index, DictTypeNameWithArticle(call->types[index]));
     return "";
   }
   
@@ -492,6 +514,23 @@ static const char* GetStr(ELCall* call, int index) {
   return call->strings[index];
 }
 
+static ELDict* GetDict(ELCall* call, int index) {
+  if(!CheckIndex(call, index)) {
+    return NULL;
+  }
+  
+  if(call->types[index] != VAR_DICT) {
+    CallFail(call, "Plugin function '%s': argument %d is %s, not a dict", call->native->name, index, DictTypeNameWithArticle(call->types[index]));
+    return NULL;
+  }
+  
+  if(call->isNone[index]) {
+    return NULL;
+  }
+  
+  return (ELDict*) call->dicts[index];
+}
+
 // True if the native can give a number as its result
 static int CheckNumberReturn(ELCall* call) {
   if(!call->native->hasReturn) {
@@ -499,8 +538,8 @@ static int CheckNumberReturn(ELCall* call) {
     return 0;
   }
   
-  if(call->native->returnType == VAR_STR) {
-    CallFail(call, "Plugin function '%s' returns a str, but the plugin gave a number", call->native->name);
+  if(call->native->returnType == VAR_STR || call->native->returnType == VAR_DICT) {
+    CallFail(call, "Plugin function '%s' returns %s, but the plugin gave a number", call->native->name, DictTypeNameWithArticle(call->native->returnType));
     return 0;
   }
   
@@ -536,7 +575,7 @@ static void ReturnStr(ELCall* call, const char* value) {
   }
   
   if(call->native->returnType != VAR_STR) {
-    CallFail(call, "Plugin function '%s' returns a number, but the plugin gave a str", call->native->name);
+    CallFail(call, "Plugin function '%s' returns %s, but the plugin gave a str", call->native->name, DictTypeNameWithArticle(call->native->returnType));
     return;
   }
   
@@ -554,6 +593,33 @@ static void ReturnStr(ELCall* call, const char* value) {
   free(call->retString);
   call->retString = copy;
   
+  call->returned = 1;
+  call->retIsNone = 0;
+}
+
+static void ReturnDict(ELCall* call, const ELDict* value) {
+  if(!call->native->hasReturn) {
+    CallFail(call, "Plugin function '%s' returns nothing, but the plugin gave a result", call->native->name);
+    return;
+  }
+  
+  if(call->native->returnType != VAR_DICT) {
+    CallFail(call, "Plugin function '%s' returns %s, but the plugin gave a dict", call->native->name, DictTypeNameWithArticle(call->native->returnType));
+    return;
+  }
+  
+  Dict* copy = value != NULL ? DictClone((Dict*) value) : DictCreate();
+  
+  if(copy == NULL) {
+    CallFail(call, "Out of memory while returning dict from plugin function '%s'", call->native->name);
+    return;
+  }
+  
+  if(call->retDict != NULL) {
+    DictFree(call->retDict);
+  }
+  
+  call->retDict = copy;
   call->returned = 1;
   call->retIsNone = 0;
 }
@@ -582,6 +648,170 @@ static void ErrorFromPlugin(ELCall* call, const char* format, ...) {
   call->failed = 1;
 }
 
+static ELDict* ApiDictNew(void) {
+  return (ELDict*) DictCreate();
+}
+
+static ELDict* ApiDictClone(const ELDict* dict) {
+  if(dict == NULL) {
+    return (ELDict*) DictCreate();
+  }
+  return (ELDict*) DictClone((Dict*) dict);
+}
+
+static void ApiDictFree(ELDict* dict) {
+  DictFree((Dict*) dict);
+}
+
+static int ApiDictLen(const ELDict* dict) {
+  return dict != NULL ? ((Dict*) dict)->count : 0;
+}
+
+static int ApiDictHasKey(const ELDict* dict, const char* key) {
+  if(dict == NULL || key == NULL) {
+    return 0;
+  }
+  
+  return DictFind((Dict*) dict, key) != NULL;
+}
+
+static const char* ApiDictKeyAt(const ELDict* dict, int index) {
+  if(dict == NULL || index < 0 || index >= ((Dict*) dict)->count) {
+    return "";
+  }
+  
+  return ((Dict*) dict)->entries[index].key;
+}
+
+static ELType ApiDictGetType(const ELDict* dict, const char* key) {
+  if(dict == NULL || key == NULL) {
+    return EL_TYPE_NONE;
+  }
+  
+  DictEntry* entry = DictFind((Dict*) dict, key);
+  
+  if(entry == NULL) {
+    return EL_TYPE_NONE;
+  }
+  
+  return ArgTypeOf(entry->type);
+}
+
+static long long ApiDictGetInt(const ELDict* dict, const char* key) {
+  if(dict == NULL || key == NULL) {
+    return 0;
+  }
+  
+  DictEntry* entry = DictFind((Dict*) dict, key);
+  
+  if(entry == NULL || entry->type == VAR_STR || entry->type == VAR_DICT || entry->type == VAR_NONE) {
+    return 0;
+  }
+  
+  return (long long) entry->number;
+}
+
+static double ApiDictGetFloat(const ELDict* dict, const char* key) {
+  if(dict == NULL || key == NULL) {
+    return 0;
+  }
+  
+  DictEntry* entry = DictFind((Dict*) dict, key);
+  
+  if(entry == NULL || entry->type == VAR_STR || entry->type == VAR_DICT || entry->type == VAR_NONE) {
+    return 0;
+  }
+  
+  return entry->number;
+}
+
+static int ApiDictGetBool(const ELDict* dict, const char* key) {
+  if(dict == NULL || key == NULL) {
+    return 0;
+  }
+  
+  DictEntry* entry = DictFind((Dict*) dict, key);
+  
+  if(entry == NULL || entry->type == VAR_STR || entry->type == VAR_DICT || entry->type == VAR_NONE) {
+    return 0;
+  }
+  
+  return entry->number != 0;
+}
+
+static const char* ApiDictGetStr(const ELDict* dict, const char* key) {
+  if(dict == NULL || key == NULL) {
+    return "";
+  }
+  
+  DictEntry* entry = DictFind((Dict*) dict, key);
+  
+  if(entry == NULL || entry->type != VAR_STR || entry->string == NULL) {
+    return "";
+  }
+  
+  return entry->string;
+}
+
+static ELDict* ApiDictGetDict(const ELDict* dict, const char* key) {
+  if(dict == NULL || key == NULL) {
+    return NULL;
+  }
+  
+  DictEntry* entry = DictFind((Dict*) dict, key);
+  
+  if(entry == NULL || entry->type != VAR_DICT) {
+    return NULL;
+  }
+  
+  return (ELDict*) entry->child;
+}
+
+static void ApiDictSetInt(ELDict* dict, const char* key, long long value) {
+  if(dict == NULL || key == NULL) return;
+  DictSetNumber((Dict*) dict, key, VAR_INT, (double) value);
+}
+
+static void ApiDictSetFloat(ELDict* dict, const char* key, double value) {
+  if(dict == NULL || key == NULL) return;
+  DictSetNumber((Dict*) dict, key, VAR_FLOAT, value);
+}
+
+static void ApiDictSetBool(ELDict* dict, const char* key, int value) {
+  if(dict == NULL || key == NULL) return;
+  DictSetNumber((Dict*) dict, key, VAR_BOOL, value != 0 ? 1 : 0);
+}
+
+static void ApiDictSetStr(ELDict* dict, const char* key, const char* value) {
+  if(dict == NULL || key == NULL) return;
+  DictSetString((Dict*) dict, key, value != NULL ? value : "");
+}
+
+static void ApiDictSetNone(ELDict* dict, const char* key) {
+  if(dict == NULL || key == NULL) return;
+  DictSetNone((Dict*) dict, key);
+}
+
+static int ApiDictSetDict(ELDict* dict, const char* key, const ELDict* value) {
+  if(dict == NULL || key == NULL) return 0;
+  Dict* copy = (value != NULL) ? DictClone((Dict*) value) : DictCreate();
+  if(copy == NULL) return 0;
+  if(!DictSetChild((Dict*) dict, key, copy)) {
+    DictFree(copy);
+    return 0;
+  }
+  return 1;
+}
+
+static int ApiDictRemove(ELDict* dict, const char* key) {
+  if(dict == NULL || key == NULL) return 0;
+  return DictRemove((Dict*) dict, key);
+}
+
+static void ApiDictClear(ELDict* dict) {
+  if(dict == NULL) return;
+  DictClear((Dict*) dict);
+}
 static const ELApi pluginApi = {
   sizeof(ELApi),
   EL_PLUGIN_API_VERSION,
@@ -597,7 +827,31 @@ static const ELApi pluginApi = {
   ReturnBool,
   ReturnStr,
   ReturnNone,
-  ErrorFromPlugin
+  ErrorFromPlugin,
+  /* v2 */
+  ArgType,
+  GetDict,
+  ReturnDict,
+  ApiDictNew,
+  ApiDictClone,
+  ApiDictFree,
+  ApiDictLen,
+  ApiDictHasKey,
+  ApiDictKeyAt,
+  ApiDictGetType,
+  ApiDictGetInt,
+  ApiDictGetFloat,
+  ApiDictGetBool,
+  ApiDictGetStr,
+  ApiDictGetDict,
+  ApiDictSetInt,
+  ApiDictSetFloat,
+  ApiDictSetBool,
+  ApiDictSetStr,
+  ApiDictSetNone,
+  ApiDictSetDict,
+  ApiDictRemove,
+  ApiDictClear
 };
 
 int PluginLoad(const char* path, const char* displayName, int* firstNative, char* error, int errorSize) {
@@ -613,7 +867,7 @@ int PluginLoad(const char* path, const char* displayName, int* firstNative, char
     char reason[256];
     
     LoaderError(reason, sizeof(reason));
-    snprintf(error, errorSize, "Cannot load plugin \"%s\" (%s)", displayName, reason);
+    snprintf(error, (size_t) errorSize, "Cannot load plugin \"%s\" (%s)", displayName, reason);
     return PLUGIN_FAILED;
   }
   
@@ -623,7 +877,7 @@ int PluginLoad(const char* path, const char* displayName, int* firstNative, char
   
   if(!FindSymbol(handle, "elp_Supports", &supports, sizeof(supports)) ||
      !FindSymbol(handle, "elp_Load", &load, sizeof(load))) {
-    snprintf(error, errorSize, "\"%s\" is not an EL plugin (it must export elp_Supports and elp_Load)", displayName);
+    snprintf(error, (size_t) errorSize, "\"%s\" is not an EL plugin (it must export elp_Supports and elp_Load)", displayName);
     CloseLibrary(handle);
     return PLUGIN_FAILED;
   }
@@ -632,8 +886,9 @@ int PluginLoad(const char* path, const char* displayName, int* firstNative, char
   
   int version = supports();
   
-  if(version != EL_PLUGIN_API_VERSION) {
-    snprintf(error, errorSize, "Plugin \"%s\" is made for plugin API version %d, this ELVM uses version %d",
+  // v2 host accepts v1 and v2 plugins (v2 is append-only).
+  if(version < 1 || version > EL_PLUGIN_API_VERSION) {
+    snprintf(error, (size_t) errorSize, "Plugin \"%s\" is made for plugin API version %d, this ELVM uses version %d",
       displayName, version, EL_PLUGIN_API_VERSION);
     CloseLibrary(handle);
     return PLUGIN_FAILED;
@@ -644,7 +899,7 @@ int PluginLoad(const char* path, const char* displayName, int* firstNative, char
     LoadedPlugin* newPlugins = realloc(plugins, (size_t) newCapacity * sizeof(LoadedPlugin));
     
     if(newPlugins == NULL) {
-      snprintf(error, errorSize, "Out of memory while loading plugin \"%s\"", displayName);
+      snprintf(error, (size_t) errorSize, "Out of memory while loading plugin \"%s\"", displayName);
       CloseLibrary(handle);
       return PLUGIN_FAILED;
     }
@@ -663,7 +918,7 @@ int PluginLoad(const char* path, const char* displayName, int* firstNative, char
     free(plugin->displayName);
     plugin->path = NULL;
     plugin->displayName = NULL;
-    snprintf(error, errorSize, "Out of memory while loading plugin \"%s\"", displayName);
+    snprintf(error, (size_t) errorSize, "Out of memory while loading plugin \"%s\"", displayName);
     CloseLibrary(handle);
     return PLUGIN_FAILED;
   }
@@ -684,10 +939,10 @@ int PluginLoad(const char* path, const char* displayName, int* firstNative, char
   loadingPlugin = -1;
   
   if(registerFailed) {
-    snprintf(error, errorSize, "Plugin \"%s\": %s", displayName, registerError);
+    snprintf(error, (size_t) errorSize, "Plugin \"%s\": %s", displayName, registerError);
     status = -1;
   } else if(status != 0) {
-    snprintf(error, errorSize, "Plugin \"%s\" could not start (elp_Load returned %d)", displayName, status);
+    snprintf(error, (size_t) errorSize, "Plugin \"%s\" could not start (elp_Load returned %d)", displayName, status);
   }
   
   if(status != 0) {
@@ -730,7 +985,7 @@ const char* PluginDisplayName(int pluginIndex) {
 }
 
 int PluginCallNative(int index, const VarType* types, const double* numbers,
-  const int* isNone, char* const* strings, PluginResult* result, char* error, int errorSize) {
+  const int* isNone, char* const* strings, Dict** dicts, PluginResult* result, char* error, int errorSize) {
   const PluginNative* native = &natives[index];
   
   ELCall call;
@@ -742,14 +997,16 @@ int PluginCallNative(int index, const VarType* types, const double* numbers,
   call.numbers = numbers;
   call.isNone = isNone;
   call.strings = strings;
+  call.dicts = dicts;
   
   memset(result, 0, sizeof(*result));
   
   native->function(&call);
   
   if(call.failed) {
-    snprintf(error, errorSize, "%s", call.error);
+    snprintf(error, (size_t) errorSize, "%s", call.error);
     free(call.retString);
+    DictFree(call.retDict);
     return 0;
   }
   
@@ -763,22 +1020,28 @@ int PluginCallNative(int index, const VarType* types, const double* numbers,
         result->string = malloc(1);
         
         if(result->string == NULL) {
-          snprintf(error, errorSize, "Out of memory while calling plugin function '%s'", native->name);
+          snprintf(error, (size_t) errorSize, "Out of memory while calling plugin function '%s'", native->name);
           return 0;
         }
         
         result->string[0] = '\0';
+      } else if(native->returnType == VAR_DICT) {
+        result->dict = DictCreate();
       }
     } else if(native->returnType == VAR_STR) {
       result->string = call.retString;
       call.retString = NULL;
+    } else if(native->returnType == VAR_DICT) {
+      result->dict = call.retDict;
+      call.retDict = NULL;
     } else if(native->returnType == VAR_INT) {
       // An EL int is a 32 bit number, a bigger value would be changed without
       // anyone noticing, so it is an error instead
       if(!(call.retNumber >= (double) INT_MIN && call.retNumber <= (double) INT_MAX)) {
-        snprintf(error, errorSize, "Plugin function '%s' returned %.0f, which does not fit in an EL int (32 bit)",
+        snprintf(error, (size_t) errorSize, "Plugin function '%s' returned %.0f, which does not fit in an EL int (32 bit)",
           native->name, call.retNumber);
         free(call.retString);
+        DictFree(call.retDict);
         return 0;
       }
       
@@ -791,5 +1054,6 @@ int PluginCallNative(int index, const VarType* types, const double* numbers,
   }
   
   free(call.retString);
+  DictFree(call.retDict);
   return 1;
 }

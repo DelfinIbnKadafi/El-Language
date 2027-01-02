@@ -1,7 +1,7 @@
 #ifndef ELPLUGIN_H
 #define ELPLUGIN_H
 
-// EL plugin API, version 1.
+// EL plugin API, version 2.
 //
 // A plugin is a shared library (.dll on Windows, .so on Linux, .dylib on
 // macOS) that adds native functions to EL. This is the only file a plugin
@@ -27,10 +27,26 @@ extern "C" {
 #define EL_EXPORT __attribute__((visibility("default")))
 #endif
 
-#define EL_PLUGIN_API_VERSION 1
+#define EL_PLUGIN_API_VERSION 2
 
 // One running call of a native function. Only valid inside that call.
 typedef struct ELCall ELCall;
+
+// Opaque dictionary handle (EL 'dict'). A handle received as an argument is
+// borrowed and only valid during the current native call. Dicts created with
+// api->DictNew() / DictClone() are owned by the plugin and must be freed with
+// api->DictFree() when no longer needed.
+typedef struct ELDict ELDict;
+
+// Value type tag used by the v2 dict API.
+typedef enum {
+  EL_TYPE_NONE = 0,
+  EL_TYPE_INT = 1,
+  EL_TYPE_FLOAT = 2,
+  EL_TYPE_BOOL = 3,
+  EL_TYPE_STR = 4,
+  EL_TYPE_DICT = 5
+} ELType;
 
 // A native function. Read the arguments with the Get* functions and give the
 // result with one Return* function.
@@ -45,10 +61,11 @@ typedef struct ELApi {
   
   // Register a native function. 'signature' is written like this:
   //   "name(type, type, ...):returntype"
-  // where each type is int, float, bool or str, and ":returntype" is left out
-  // for a function that returns nothing. Examples:
+  // where each type is int, float, bool, str or dict, and ":returntype" is
+  // left out for a function that returns nothing. Examples:
   //   "hash_djb2(str):int"
   //   "mysql_connect(str, str, str, str, int):int"
+  //   "make_user(str, int):dict"
   //   "log_write(str)"
   // Returns 1 on success, 0 if the signature is not valid.
   int (*Register)(const char* signature, ELNative fn);
@@ -81,6 +98,65 @@ typedef struct ELApi {
   // Stop the program with a runtime error "file (line) : message". The native
   // should return right after calling it.
   void (*Error)(ELCall* call, const char* format, ...);
+
+  // --- v2 (append-only; check api->size before using) ---
+
+  // Type of argument 'index' (EL_TYPE_*).
+  ELType (*ArgType)(ELCall* call, int index);
+
+  // Borrowed dict handle for a dict argument. Only valid during this call.
+  // Returns NULL if the argument is not a dict.
+  ELDict* (*GetDict)(ELCall* call, int index);
+
+  // Return a dict result. The value is copied, so the plugin keeps ownership
+  // of 'value' (and may free it).
+  void (*ReturnDict)(ELCall* call, const ELDict* value);
+
+  // Create a new empty dict (owned by the plugin; free with DictFree).
+  ELDict* (*DictNew)(void);
+
+  // Deep-copy a dict (owned by the plugin; free with DictFree).
+  ELDict* (*DictClone)(const ELDict* dict);
+
+  // Free a dict created by DictNew/DictClone. NULL is safe.
+  void (*DictFree)(ELDict* dict);
+
+  // Number of keys in 'dict'.
+  int (*DictLen)(const ELDict* dict);
+
+  // 1 if 'key' exists in 'dict', 0 otherwise.
+  int (*DictHasKey)(const ELDict* dict, const char* key);
+
+  // Key at position 'index' (0-based, insertion order), or "" if out of range.
+  const char* (*DictKeyAt)(const ELDict* dict, int index);
+
+  // Type of value stored at 'key' (EL_TYPE_*), or EL_TYPE_NONE if missing.
+  ELType (*DictGetType)(const ELDict* dict, const char* key);
+
+  // Read value at 'key'. Missing keys / type mismatches return 0/0.0/"".
+  // Returned strings/dicts are borrowed from 'dict' and remain valid until
+  // 'dict' is modified or freed.
+  long long (*DictGetInt)(const ELDict* dict, const char* key);
+  double (*DictGetFloat)(const ELDict* dict, const char* key);
+  int (*DictGetBool)(const ELDict* dict, const char* key);
+  const char* (*DictGetStr)(const ELDict* dict, const char* key);
+  ELDict* (*DictGetDict)(const ELDict* dict, const char* key);
+
+  // Set value at 'key' (creates or replaces). For DictSetDict, 'value' is
+  // copied (plugin keeps ownership of 'value'). Returns 1 on success, 0 on
+  // failure (e.g. nesting too deep).
+  void (*DictSetInt)(ELDict* dict, const char* key, long long value);
+  void (*DictSetFloat)(ELDict* dict, const char* key, double value);
+  void (*DictSetBool)(ELDict* dict, const char* key, int value);
+  void (*DictSetStr)(ELDict* dict, const char* key, const char* value);
+  void (*DictSetNone)(ELDict* dict, const char* key);
+  int (*DictSetDict)(ELDict* dict, const char* key, const ELDict* value);
+
+  // Remove 'key'. Returns 1 if removed, 0 if it did not exist.
+  int (*DictRemove)(ELDict* dict, const char* key);
+
+  // Remove all keys.
+  void (*DictClear)(ELDict* dict);
 } ELApi;
 
 #ifdef __cplusplus

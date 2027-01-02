@@ -174,7 +174,8 @@ typedef struct {
   double numberValue;    // meaningful for INT/FLOAT/BOOL
   int isNone;
   char* stringValue;     // meaningful for STR, heap-allocated
-  struct Dict* dict;     // meaningful for DICT, owned by its variable
+  struct Dict* dict;     // meaningful for DICT; borrowed unless dictOwned is set
+  int dictOwned;         // 1 when this arg owns 'dict' (e.g. native dict arg copy)
 } FormatArg;
 
 // One in-progress format() call's argument list. A real stack (not a single
@@ -502,6 +503,7 @@ void PushFormatArg(VarType type, double numberValue, int isNone, const char* str
     FailOutOfMemory(-1);
   }
   slot->dict = NULL;
+  slot->dictOwned = 0;
 }
 
 // Free an argument list's own storage (not the list struct itself, which
@@ -509,6 +511,9 @@ void PushFormatArg(VarType type, double numberValue, int isNone, const char* str
 void FreeFormatArgList(FormatArgList* list) {
   for(int i = 0; i < list->count; i++) {
     free(list->args[i].stringValue);
+    if(list->args[i].dictOwned) {
+      DictFree(list->args[i].dict);
+    }
   }
   
   free(list->args);
@@ -2528,10 +2533,22 @@ void VMRun(Instruction* code, int count, char* filename) {
       }
       case OP_DICT_REF_ARG: {
         const char* name;
+        int wasOwned = 0;
+        if(ins->viaRef && !ins->keepRef && dictRefTop > 0) {
+          wasOwned = dictRefStack[dictRefTop - 1].owned;
+        }
         Dict* dict = ResolveDict(&(*ins), &name);
+        if(wasOwned) {
+          /* ownership transferred from popped ref into the arg slot */
+          pendingDictFree = NULL;
+        }
         
         PushFormatArg(VAR_DICT, 0, 0, NULL);
-        formatArgListStack[formatArgListTop - 1].args[formatArgListStack[formatArgListTop - 1].count - 1].dict = dict;
+        {
+          FormatArg* slot = &formatArgListStack[formatArgListTop - 1].args[formatArgListStack[formatArgListTop - 1].count - 1];
+          slot->dict = dict;
+          slot->dictOwned = wasOwned;
+        }
         break;
       }
       case OP_DICT_GET_DYN: {
@@ -2777,8 +2794,14 @@ void VMRun(Instruction* code, int count, char* filename) {
         double* argNumbers = calloc((size_t) argCount, sizeof(double));
         int* argIsNone = calloc((size_t) argCount, sizeof(int));
         char** argStrings = calloc((size_t) argCount, sizeof(char*));
+        Dict** argDicts = calloc((size_t) argCount, sizeof(Dict*));
         
-        if(argTypes == NULL || argNumbers == NULL || argIsNone == NULL || argStrings == NULL) {
+        if(argTypes == NULL || argNumbers == NULL || argIsNone == NULL || argStrings == NULL || argDicts == NULL) {
+          free(argTypes);
+          free(argNumbers);
+          free(argIsNone);
+          free(argStrings);
+          free(argDicts);
           FailOutOfMemory(ins->line);
         }
         
@@ -2787,14 +2810,22 @@ void VMRun(Instruction* code, int count, char* filename) {
           argNumbers[i] = list->args[i].numberValue;
           argIsNone[i] = list->args[i].isNone;
           argStrings[i] = list->args[i].stringValue;
+          argDicts[i] = list->args[i].dict;
         }
         
         PluginResult nativeResult;
         char nativeError[1024];
         
-        if(!PluginCallNative(ins->nativeIndex, argTypes, argNumbers, argIsNone, argStrings, &nativeResult, nativeError, sizeof(nativeError))) {
+        if(!PluginCallNative(ins->nativeIndex, argTypes, argNumbers, argIsNone, argStrings, argDicts, &nativeResult, nativeError, sizeof(nativeError))) {
           fflush(stdout);
           printf("%s (%d) : %s\n", LocationFile(ins->line), LocationLine(ins->line), nativeError);
+          free(argTypes);
+          free(argNumbers);
+          free(argIsNone);
+          free(argStrings);
+          free(argDicts);
+          FreeFormatArgList(list);
+          formatArgListTop--;
           exit(1);
         }
         
@@ -2802,6 +2833,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         free(argNumbers);
         free(argIsNone);
         free(argStrings);
+        free(argDicts);
         
         FreeFormatArgList(list);
         formatArgListTop--;
@@ -2810,6 +2842,9 @@ void VMRun(Instruction* code, int count, char* filename) {
           if(native->returnType == VAR_STR) {
             PushStringValue(nativeResult.string != NULL ? nativeResult.string : "", ins->line);
             stringValueStackIsNone[stringValueStackTop - 1] = nativeResult.isNone;
+          } else if(native->returnType == VAR_DICT) {
+            DictRefPush(nativeResult.dict != NULL ? nativeResult.dict : DictCreate(), 1, "native result", ins->line);
+            nativeResult.dict = NULL;
           } else {
             Push(nativeResult.isNone ? 0 : nativeResult.number);
             lastPushedIsNone = nativeResult.isNone;
@@ -2817,6 +2852,7 @@ void VMRun(Instruction* code, int count, char* filename) {
         }
         
         free(nativeResult.string);
+        DictFree(nativeResult.dict);
         break;
       }
       case OP_SCAN_STRING: {

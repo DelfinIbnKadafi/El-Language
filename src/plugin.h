@@ -3,6 +3,7 @@
 
 #include "elvm.h"
 #include "elplugin.h"
+#include "dict.h"
 
 // Plugin loader and native function registry. A plugin is a shared library
 // listed in the "plugins" field of library.json, see elplugin.h for the API
@@ -59,11 +60,14 @@ typedef struct {
   
   // Heap string for a str result, freed by the caller. NULL otherwise.
   char* string;
+
+  // Dict result (for :dict natives). Owned by the caller (freed by VM).
+  Dict* dict;
 } PluginResult;
 
 // Run native 'index' with its already evaluated arguments. Returns 1 if it
 // worked, or 0 with a message in 'error' if the plugin reported an error.
 int PluginCallNative(int index, const VarType* types, const double* numbers,
-  const int* isNone, char* const* strings, PluginResult* result, char* error, int errorSize);
+  const int* isNone, char* const* strings, Dict** dicts, PluginResult* result, char* error, int errorSize);
 
 #endif

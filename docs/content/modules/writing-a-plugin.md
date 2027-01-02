@@ -99,10 +99,12 @@ api->Register("name(type, type, ...):returntype", function);
 | Part | Meaning |
 |---|---|
 | `name` | Letters, digits and `_`, not starting with a digit. |
-| `type` | `int`, `float`, `bool` or `str`. |
-| `:returntype` | The same four types. Left out for a function that returns nothing, like `"log_write(str)"`. |
+| `type` | `int`, `float`, `bool`, `str` or `dict` (v2). |
+| `:returntype` | The same types. Left out for a function that returns nothing, like `"log_write(str)"`. |
 
 `Register` returns `1`, or `0` if the signature is not valid. A signature that is not valid also makes loading the library fail, with the reason in the error message.
+
+Plugin API v2 also supports `dict` in signatures (for example `make_user(str, int):dict` or `bump_age(dict):dict`). Use the v2 `ELApi` dict functions (`GetDict`, `ReturnDict`, `DictNew`/`DictSet*`/`DictGet*`/`DictFree`) when working with dictionaries; see `plugin-sdk.md` for ownership rules and the full v2 API.
 
 A native function has the type `void f(ELCall *call)`.
 
@@ -114,10 +116,13 @@ A native function has the type `void f(ELCall *call)`.
 | `GetFloat(call, i)` | Argument `i` as a `double`. |
 | `GetBool(call, i)` | Argument `i` as `0` or `1`. |
 | `GetStr(call, i)` | Argument `i` as a `const char *`. Only valid until the function returns, copy it to keep it. |
-| `IsNone(call, i)` | `1` if argument `i` is `NONE`. A `NONE` argument reads as `0`, `0.0`, `0` or `""`. |
+| `GetDict(call, i)` | Argument `i` as an `ELDict*` (borrowed, v2). Only valid until the function returns. |
+| `IsNone(call, i)` | `1` if argument `i` is `NONE`. A `NONE` argument reads as `0`, `0.0`, `0` or `""` (`dict` -> `NULL`). |
+| `ArgType(call, i)` | The argument type tag (`ELType`, v2). |
 | `ArgCount(call)` | The number of arguments, always the registered count. |
 | `ReturnInt`, `ReturnFloat`, `ReturnBool` | The result for a number type. |
 | `ReturnStr(call, text)` | The result for `str`. The text is copied, so the plugin keeps its own memory. |
+| `ReturnDict(call, dict)` | The result for `dict` (v2). The dict is copied, so the plugin keeps ownership. |
 | `ReturnNone(call)` | The result is `NONE` (for example a `NULL` column of a database). |
 | `Error(call, format, ...)` | Stops the program with `file (line) : message`. Return right after calling it. |
 
@@ -147,13 +152,15 @@ if(db == NONE) =
 
 ## Limits
 
-Version 1 of the plugin API does not have:
+The current plugin API (v2) does not have:
 
 - Arrays as arguments or results.
 - Callbacks from a plugin into El functions.
 - Running a function in the background: a function must finish before the program continues.
 
-The API table has a `size` field and new functions are only added at its end, so a plugin built today keeps working with newer versions of ELVM.
+`dict` is supported as an argument/return type in v2 (see `plugin-sdk.md`).
+
+The API table has a `size` field and new functions are only added at its end, so a plugin built for v1 keeps working with newer versions of ELVM.
 
 ## Related
 
